@@ -13,7 +13,7 @@ interface PrintBoardProps {
   shiftId: string;
 }
 
-const DAY_NAMES = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота"];
+const DAY_NAMES = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"];
 
 function formatRuDate(iso: string): string {
   const parts = iso.split("-");

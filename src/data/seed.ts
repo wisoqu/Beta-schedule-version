@@ -147,7 +147,7 @@ function buildDefaultClassrooms(): Classroom[] {
  */
 export function createInitialState(): ScheduleState {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     meta: {
       schoolName: "Гимназия № 42",
       academicYear: "2026/2027",
@@ -156,6 +156,25 @@ export function createInitialState(): ScheduleState {
     },
     shifts: structuredClone(DEFAULT_SHIFTS),
     slots: structuredClone(DEFAULT_SLOTS),
+    bellConfigs: {
+      first: {
+        startTime: "08:30",
+        lessonDuration: 45,
+        breakDuration: 10,
+        lessonsCount: 7,
+        longBreaks: [
+          { afterPosition: 2, durationMinutes: 15 },
+          { afterPosition: 3, durationMinutes: 15 },
+        ],
+      },
+      second: {
+        startTime: "13:15",
+        lessonDuration: 45,
+        breakDuration: 10,
+        lessonsCount: 6,
+        longBreaks: [],
+      },
+    },
     templates: buildDefaultTemplates(),
     dayTemplates: {
       "0": "tpl_standard",
@@ -171,6 +190,7 @@ export function createInitialState(): ScheduleState {
     lessons: [],
     acknowledged: [],
     schoolDays: 5,
+    activeDays: [0, 1, 2, 3, 4],
   };
 }
 
@@ -335,10 +355,17 @@ export function createDemoState(): ScheduleState {
     conflictTargetTue.classroomId = conflictSourceTue.classroomId;
   }
 
+  const classDaySlotCounts: Record<string, number> = {};
+  for (let d = 0; d < 5; d += 1) {
+    for (const cg of firstClasses) classDaySlotCounts[`${cg.id}|${d}`] = 7;
+    for (const cg of secondClasses) classDaySlotCounts[`${cg.id}|${d}`] = 6;
+  }
+
   return {
     ...base,
     classGroups,
     teachers,
     lessons,
+    classDaySlotCounts,
   };
 }

@@ -1,7 +1,8 @@
 import { dateForDay } from "./lib/dates.ts";
 import { isCancelled, lessonOnDate } from "./lib/occurrence.ts";
 import { activeTemplateForDay } from "./lib/templates.ts";
-import React, { useCallback, useMemo, useState } from "react";
+import { getActiveDays, getTemplateColorStyle } from "./lib/bells.ts";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TopBar, type ViewMode, type WorkspaceSection } from "./components/TopBar.tsx";
 import { ScheduleBoard } from "./components/ScheduleBoard.tsx";
 import { TemplatesView } from "./components/TemplatesView.tsx";
@@ -41,16 +42,77 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
   const [showSettings, setShowSettings] = useState(false);
   const [showExport, setShowExport] = useState(false);
 
+  // Отложенный тултип (≥ 400 мс) над плашкой шаблона дня без перекрытия шапок классов (Этап 4)
+  const [tplHintVisible, setTplHintVisible] = useState(false);
+  const tplHintTimerRef = useRef<number | null>(null);
+
+  const activeDays = useMemo(() => getActiveDays(state), [state]);
+  const activeDaySet = useMemo(() => new Set(activeDays), [activeDays]);
+
+  // Если выбранный день стал неактивным (например переключили с 6-дневки на 5-дневку), плавно переводим на первый активный день
+  const effectiveDay = activeDaySet.has(day) ? day : (activeDays[0] ?? 0);
+
   const activeShiftId = state.shifts.some((s) => s.id === shiftId)
     ? shiftId
     : (state.shifts[0]?.id ?? "");
 
+  // Горячие клавиши переключения дней: ← / → и цифры 1–7 вне полей ввода (Этап 2.1)
+  const hasModalOpen = Boolean(editorTarget || showDictionaries || showSettings || showExport);
+  useEffect(() => {
+    if (section !== "schedule" || hasModalOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        const idx = activeDays.indexOf(effectiveDay);
+        if (idx < 0 || activeDays.length <= 1) return;
+        event.preventDefault();
+        const nextIdx =
+          event.key === "ArrowRight"
+            ? (idx + 1) % activeDays.length
+            : (idx - 1 + activeDays.length) % activeDays.length;
+        setDay(activeDays[nextIdx]!);
+      } else if (/^[1-7]$/.test(event.key)) {
+        const orderIdx = Number(event.key) - 1;
+        const targetDay = activeDays[orderIdx];
+        if (targetDay !== undefined) {
+          event.preventDefault();
+          setDay(targetDay);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [section, hasModalOpen, activeDays, effectiveDay]);
+
+  const handleSwipeDay = useCallback(
+    (direction: "prev" | "next") => {
+      const idx = activeDays.indexOf(effectiveDay);
+      if (idx < 0 || activeDays.length <= 1) return;
+      const nextIdx =
+        direction === "next"
+          ? (idx + 1) % activeDays.length
+          : (idx - 1 + activeDays.length) % activeDays.length;
+      setDay(activeDays[nextIdx]!);
+    },
+    [activeDays, effectiveDay],
+  );
+
   const conflicts = useMemo(() => {
     const lessons = state.lessons
-      .filter((l) => l.day < state.schoolDays && !isCancelled(l, dateForDay(l.day, weekOffset)))
+      .filter((l) => activeDaySet.has(l.day) && !isCancelled(l, dateForDay(l.day, weekOffset)))
       .map((l) => lessonOnDate(l, dateForDay(l.day, weekOffset)));
     return detectConflicts(buildContext({ ...state, lessons }));
-  }, [state, weekOffset]);
+  }, [state, weekOffset, activeDaySet]);
 
   const { active, acknowledged } = useMemo(
     () => partitionConflicts(conflicts, state.acknowledged),
@@ -59,7 +121,7 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
 
   const handleMoveLesson = useCallback(
     (lessonId: string, classGroupId: string, slotId: string) => {
-      const plan = planMove(state, lessonId, { classGroupId, slotId, day });
+      const plan = planMove(state, lessonId, { classGroupId, slotId, day: effectiveDay });
       if (!plan.ok) {
         pushToast(
           plan.reason === "merged-occupied"
@@ -69,11 +131,13 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
         );
         return;
       }
-      const isSwap = plan.changes.length > (state.lessons.find((l) => l.id === lessonId)?.mergedWithId ? 2 : 1);
+      const isSwap =
+        plan.changes.length >
+        (state.lessons.find((l) => l.id === lessonId)?.mergedWithId ? 2 : 1);
       dispatch({ type: "lesson/apply", changes: plan.changes });
       pushToast(isSwap ? t("toast.swapped") : t("toast.moved"), "success");
     },
-    [state, day, dispatch, pushToast, t],
+    [state, effectiveDay, dispatch, pushToast, t],
   );
 
   const handleFocusConflict = useCallback(
@@ -88,13 +152,13 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
       setFlashCellKey(`${conflict.day}|${conflict.slotId}|${lesson.classGroupId}`);
       window.setTimeout(() => setFlashCellKey(null), 3200);
     },
-    [state.lessons, state.classGroups, active],
+    [state.lessons, state.classGroups],
   );
 
   const handlePrint = useCallback(() => window.print(), []);
 
-  const days = Math.max(5, Math.min(6, state.schoolDays));
-  const dayTpl = activeTemplateForDay(state, day);
+  const dayTpl = activeTemplateForDay(state, effectiveDay);
+  const dayTplStyle = getTemplateColorStyle(dayTpl?.color);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-zinc-100 dark:bg-zinc-950">
@@ -104,8 +168,9 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
         onSectionChange={setSection}
         view={view}
         onViewChange={setView}
-        day={day}
+        day={effectiveDay}
         onDayChange={setDay}
+        weekOffset={weekOffset}
         shiftId={activeShiftId}
         onShiftChange={setShiftId}
         filterTeacherId={filterTeacherId}
@@ -156,18 +221,42 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
           </div>
 
           {dayTpl ? (
-            <button
-              type="button"
-              onClick={() => setSection("templates")}
-              className="rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800 hover:bg-sky-100 dark:bg-sky-950/60 dark:text-sky-300"
-              title="Настроить шаблон звонков этого дня"
+            <div
+              className="relative inline-flex items-center"
+              onMouseEnter={() => {
+                if (tplHintTimerRef.current) window.clearTimeout(tplHintTimerRef.current);
+                tplHintTimerRef.current = window.setTimeout(() => setTplHintVisible(true), 450);
+              }}
+              onMouseLeave={() => {
+                if (tplHintTimerRef.current) window.clearTimeout(tplHintTimerRef.current);
+                setTplHintVisible(false);
+              }}
             >
-              Звонки дня: {dayTpl.name}
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTplHintVisible(false);
+                  setSection("templates");
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-[11px] font-bold transition ${dayTplStyle.badge}`}
+              >
+                <span className={`h-2 w-2 shrink-0 rounded-full ${dayTplStyle.dot}`} />
+                <span>Звонки дня: {dayTpl.name}</span>
+              </button>
+              {/* Аккуратный тултип с задержкой 450 мс ВПРАВО/ВВЕРХ, чтобы никогда не перекрывать шапки колонок классов снизу */}
+              {tplHintVisible ? (
+                <span
+                  role="tooltip"
+                  className="pointer-events-none hidden items-center rounded-md border border-zinc-200 bg-zinc-900 px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-white shadow-sm sm:ml-2 sm:inline-flex dark:border-zinc-700 dark:bg-zinc-800"
+                >
+                  Настроить шаблон звонков этого дня →
+                </span>
+              ) : null}
+            </div>
           ) : null}
 
-          <span className="hidden lg:inline">
-            Клик по карточке — редактировать · Перетаскивание — перенос или обмен местами · «Печать» — готовая таблица A4
+          <span className="hidden xl:inline text-zinc-500">
+            Клавиши ← / → или 1–7 переключают дни · Клик — редактировать · Перетаскивание — перенос/обмен
           </span>
         </div>
       ) : null}
@@ -187,7 +276,7 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
           ) : view === "board" ? (
             <ScheduleBoard
               state={state}
-              day={day}
+              day={effectiveDay}
               weekOffset={weekOffset}
               shiftId={activeShiftId}
               conflicts={active}
@@ -197,9 +286,10 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
               onOpenDictionaries={() => setShowDictionaries(true)}
               onOpenLesson={(lessonId) => setEditorTarget({ lessonId })}
               onCreateLesson={(classGroupId, slotId) =>
-                setEditorTarget({ createAt: { classGroupId, slotId, day } })
+                setEditorTarget({ createAt: { classGroupId, slotId, day: effectiveDay } })
               }
               onMoveLesson={handleMoveLesson}
+              onSwipeDay={handleSwipeDay}
             />
           ) : (
             <ClassWeekModal
@@ -255,13 +345,13 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
 
       <ToastList />
 
-      {/* Печатная версия: вся неделя выбранной смены в альбомной ориентации A4 */}
+      {/* Печатная версия: активные дни недели выбранной смены в альбомной ориентации A4 */}
       <div className="print-only">
-        {Array.from({ length: days }).map((_, index) => (
+        {activeDays.map((dayIdx) => (
           <PrintBoard
-            key={index}
+            key={dayIdx}
             state={state}
-            day={index}
+            day={dayIdx}
             weekOffset={weekOffset}
             shiftId={activeShiftId}
           />
