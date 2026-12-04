@@ -1,0 +1,26 @@
+services:
+  schedule:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: beta_schedule_app
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 15s
+    ports:
+      # BIND_HOST=127.0.0.1 when published behind Nginx/Caddy/Traefik on 443
+      - "${BIND_HOST:-0.0.0.0}:${PORT:-3010}:${PORT:-3010}"
+    env_file:
+      - .env
+    environment:
+      - NODE_ENV=production
+      - DATA_DIR=/app/data
+      - LISTEN_HOST=0.0.0.0
+    volumes:
+      # Host directory bind-mount so SQLite WAL/SHM files work reliably and backups are trivial
+      - ./data:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

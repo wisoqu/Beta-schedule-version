@@ -217,6 +217,25 @@ async function main() {
     assert.ok(!text().includes("Вернуть в накладки"), "отметка не вернулась в накладки");
   });
 
+  await step("можно создать урок сразу как совмещёнку для двух классов", async () => {
+    const emptyCells = Array.from(document.querySelectorAll("[data-board-cell]")) as HTMLElement[];
+    // Добавим 6-й урок или найдём свободную ячейку у 6А (в демо 6А на 6-м слоте свободен)
+    const freeCell = emptyCells.find(
+      (cell) => !cell.querySelector(".lesson-card") && cell.querySelector("button"),
+    );
+    assert.ok(freeCell, "нет свободной ячейки");
+    const addBtn = freeCell.querySelector("button");
+    assert.ok(addBtn);
+    await act(async () => {
+      addBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+    assert.ok(text().includes("Совмещённый урок со вторым классом"), "нет блока совмещёнки в новом уроке");
+    const close = document.querySelector('[aria-label="Закрыть"]');
+    await act(async () => {
+      close?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+  });
+
   await act(async () => root.unmount());
   window.close();
   console.log(`\nВсего DOM-проверок пройдено: ${passed}\n`);

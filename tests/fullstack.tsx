@@ -30,7 +30,7 @@ async function main() {
   await waitFor(()=>document.body.textContent?.includes('Начнём с классов') === true,'onboarding after login without cookies');
   const openDict=Array.from(document.querySelectorAll('button')).find(b=>b.textContent?.includes('Открыть справочники'));assert.ok(openDict);
   await act(async()=>openDict.dispatchEvent(new w.MouseEvent('click',{bubbles:true})));
-  const classInput=document.querySelector('input[placeholder="Название класса"]') as HTMLInputElement;assert.ok(classInput);
+  const classInput=document.querySelector('input[placeholder*="Название класса"]') as HTMLInputElement;assert.ok(classInput);
   await act(async()=>setInput(classInput,'5А'));
   await act(async()=>classInput.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true})));
   const close=document.querySelector('[role="dialog"] button[aria-label="Закрыть"]');assert.ok(close);

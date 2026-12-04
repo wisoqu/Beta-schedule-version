@@ -4,7 +4,7 @@ export function validateSchedule(s) {
  const text=x=>typeof x==='string' && x.length<=500;
  const id=x=>typeof x==='string' && x.length>0 && x.length<=150;
  const arrays=['shifts','slots','classGroups','teachers','classrooms','subjects','lessons','acknowledged'];
- if(!object(s)||!object(s.meta)||!text(s.meta.schoolName)||!text(s.meta.academicYear)||![5,6].includes(s.schoolDays)||arrays.some(k=>!Array.isArray(s[k])||s[k].length>20000)) return 'Некорректная структура расписания.';
+ if(!object(s)||!object(s.meta)||!text(s.meta.schoolName)||!text(s.meta.academicYear)||(s.meta.timezone!==undefined&&!text(s.meta.timezone))||![5,6].includes(s.schoolDays)||arrays.some(k=>!Array.isArray(s[k])||s[k].length>20000)) return 'Некорректная структура расписания.';
  for(const k of arrays.filter(k=>k!=='acknowledged')) {
    if(s[k].some(x=>!object(x)||!id(x.id)) || new Set(s[k].map(x=>x.id)).size!==s[k].length) return `Некорректные или повторяющиеся записи: ${k}.`;
  }

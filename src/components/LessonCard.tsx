@@ -6,13 +6,13 @@ interface LessonCardProps {
   subject?: Subject;
   teacher?: Teacher;
   classroom?: Classroom;
+  note?: string;
   conflict?: boolean;
   cancelled?: boolean;
   changed?: boolean;
   dimmed?: boolean;
   merged?: boolean;
   mergedLabel?: string;
-  /** Сколько колонок занимает карточка (совмещёнка — две). */
   span?: number;
   className?: string;
   style?: React.CSSProperties;
@@ -25,6 +25,7 @@ export const LessonCard: React.FC<LessonCardProps> = ({
   subject,
   teacher,
   classroom,
+  note = "",
   conflict = false,
   cancelled = false,
   changed = false,
@@ -56,7 +57,14 @@ export const LessonCard: React.FC<LessonCardProps> = ({
           : "border-zinc-200 bg-white shadow-sm dark:border-zinc-700 dark:bg-zinc-800/90"
       } ${cancelled ? "opacity-60 saturate-50" : ""} ${dimmed ? "opacity-35 saturate-50" : "hover:border-zinc-400 hover:shadow-md dark:hover:border-zinc-500"} ${className}`}
     >
-      {cancelled ? <span className="text-sm font-bold text-red-700">Отменено</span> : changed ? <span className="text-xs font-semibold text-amber-700">Разовое изменение</span> : null}
+      {cancelled ? (
+        <span className="text-sm font-bold text-red-700 dark:text-red-300">Отменено</span>
+      ) : changed ? (
+        <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+          Разовое изменение
+        </span>
+      ) : null}
+
       <div className="flex items-start justify-between gap-1">
         <span
           className={`text-sm font-bold leading-tight ${span > 1 ? "text-sm" : ""}`}
@@ -64,12 +72,14 @@ export const LessonCard: React.FC<LessonCardProps> = ({
         >
           {subjectName}
         </span>
-        {conflict ? (
-          <AlertTriangle size={14} className="mt-0.5 shrink-0 text-red-500" aria-label="conflict" />
-        ) : null}
-        {merged ? (
-          <Users size={14} className="mt-0.5 shrink-0 text-sky-500" aria-label="merged" />
-        ) : null}
+        <div className="flex shrink-0 items-center gap-1">
+          {conflict ? (
+            <AlertTriangle size={14} className="mt-0.5 text-red-500" aria-label="conflict" />
+          ) : null}
+          {merged ? (
+            <Users size={14} className="mt-0.5 text-sky-500" aria-label="merged" />
+          ) : null}
+        </div>
       </div>
 
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -93,10 +103,19 @@ export const LessonCard: React.FC<LessonCardProps> = ({
         )}
       </div>
 
-      {merged && mergedLabel ? (
-        <span className="truncate text-[10px] font-medium text-sky-600 dark:text-sky-300">
-          совмещёнка · {mergedLabel}
-        </span>
+      {merged || note ? (
+        <div className="flex flex-col gap-0.5">
+          {merged && mergedLabel ? (
+            <span className="truncate text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+              совмещёнка · {mergedLabel}
+            </span>
+          ) : null}
+          {note && !(merged && note === "Совмещённый урок") ? (
+            <span className="truncate text-[10px] text-zinc-500 dark:text-zinc-400" title={note}>
+              {note}
+            </span>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

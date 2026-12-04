@@ -166,16 +166,19 @@ export const DictionariesModal: React.FC<{ onClose: () => void; initialShiftId?:
               )}
             <li><label className="block text-sm font-medium">Смена для нового класса <select className={inputClass} value={newClassShift} onChange={e => setNewClassShift(e.target.value)}>{state.shifts.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label></li>
             <AddRow
-              placeholder={t("dict.className")}
-              onAdd={(name) => {
+              placeholder="Название класса или несколько через запятую (5А, 5Б, 6А)"
+              onAdd={(raw) => {
                 const shiftId = newClassShift;
-                const group: ClassGroup = {
-                  id: makeId("class"),
-                  name,
-                  shiftId,
-                  order: state.classGroups.length,
-                };
-                dispatch({ type: "classGroup/add", classGroup: group });
+                let order = state.classGroups.length;
+                for (const name of raw.split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean)) {
+                  const group: ClassGroup = {
+                    id: makeId("class"),
+                    name,
+                    shiftId,
+                    order: order++,
+                  };
+                  dispatch({ type: "classGroup/add", classGroup: group });
+                }
               }}
             />
           </ul>

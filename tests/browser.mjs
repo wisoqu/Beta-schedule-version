@@ -97,7 +97,7 @@ try {
  const secondContext=await browser.newContext({viewport:{width:1280,height:800}});const second=await secondContext.newPage();await second.goto(url);
  await second.getByLabel('Логин').fill('teacher');await second.getByLabel('Пароль').fill('teacher-password-123');await second.getByRole('button',{name:'Войти',exact:true}).click();await second.locator('[data-board-cell]').first().waitFor();
  await second.locator('.lesson-card').first().click();const editing=second.getByRole('dialog');await editing.getByPlaceholder('Например: для 9Б').fill('Черновик без потери');
- await page.getByRole('button',{name:'Справочники'}).click();const dict2=page.getByRole('dialog');await dict2.getByPlaceholder('Название класса').fill('6А');await dict2.getByPlaceholder('Название класса').press('Enter');await dict2.getByRole('button',{name:'Закрыть'}).click();await page.getByText('Сохранено',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Справочники'}).click();const dict2=page.getByRole('dialog');await dict2.getByPlaceholder(/Название класса/).fill('6А');await dict2.getByPlaceholder(/Название класса/).press('Enter');await dict2.getByRole('button',{name:'Закрыть'}).click();await page.getByText('Сохранено',{exact:true}).waitFor();
  await second.getByText('Другой сотрудник изменил расписание.',{exact:false}).waitFor({timeout:20000});assert.equal(await editing.getByPlaceholder('Например: для 9Б').inputValue(),'Черновик без потери');await editing.getByRole('button',{name:'Закрыть'}).click();
  await second.getByRole('button',{name:'Добавить урок: 6А, 1 урок'}).waitFor({timeout:20000});await secondContext.close();ok('Изменения появляются у второго пользователя');
  // Check board columns are not visually overlapping.
