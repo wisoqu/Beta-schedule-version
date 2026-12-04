@@ -1,0 +1,124 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+html,
+body {
+  @apply bg-zinc-100 text-zinc-900 antialiased transition-colors duration-150;
+}
+
+html.dark,
+html.dark body {
+  @apply bg-zinc-950 text-zinc-100;
+}
+
+html {
+  height: 100%;
+  -webkit-text-size-adjust: 100%;
+}
+
+body,
+#root {
+  min-height: 100dvh;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Карточка урока на доске: аккуратная «бумажка», которую можно тянуть мышью. */
+.lesson-card {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: box-shadow 120ms ease, transform 120ms ease, opacity 120ms ease;
+}
+
+.lesson-card:active {
+  cursor: grabbing;
+}
+
+.drag-ghost {
+  position: fixed;
+  z-index: 90;
+  pointer-events: none;
+  transform: translate(-50%, -50%) rotate(-1.5deg) scale(1.02);
+  box-shadow: 0 18px 40px rgb(0 0 0 / 0.25);
+  opacity: 0.95;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.toast-item {
+  animation: toast-in 160ms ease-out;
+}
+
+@keyframes flash-cell {
+  0%,
+  100% {
+    box-shadow: inset 0 0 0 0 rgb(239 68 68 / 0);
+  }
+  50% {
+    box-shadow: inset 0 0 0 3px rgb(239 68 68 / 0.7);
+  }
+}
+
+.flash-cell {
+  animation: flash-cell 1.4s ease-in-out 2;
+}
+
+/* Печать: на бумагу уходит вся неделя выбранной смены. */
+@media print {
+  .application-shell { height: auto !important; overflow: visible !important; }
+
+  @page {
+    size: A4 landscape;
+    margin: 8mm;
+  }
+
+  html,
+  body,
+  #root {
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  .screen-only {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-page {
+    page-break-after: always;
+  }
+
+  .print-page:last-child {
+    page-break-after: auto;
+  }
+}
+
+.print-only {
+  display: none;
+}
