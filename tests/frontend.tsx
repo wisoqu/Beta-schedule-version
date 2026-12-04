@@ -320,6 +320,84 @@ async function main() {
     });
   });
 
+  await step("Этап 2: вкладки дней показывают даты, а клавиши ←/→ и цифры переключают день", async () => {
+    const dayTabs = Array.from(document.querySelectorAll('[role="tab"]')) as HTMLElement[];
+    assert.equal(dayTabs.length, 5, "по умолчанию 5 вкладок дней (Пн–Пт)");
+    assert.equal(dayTabs[0]?.getAttribute("aria-selected"), "true");
+
+    await act(async () => {
+      window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "3", bubbles: true }));
+    });
+    const afterKey3 = Array.from(document.querySelectorAll('[role="tab"]'));
+    assert.equal(afterKey3[2]?.getAttribute("aria-selected"), "true", "клавиша '3' не открыла Среду");
+
+    await act(async () => {
+      window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    });
+    const afterLeft = Array.from(document.querySelectorAll('[role="tab"]'));
+    assert.equal(afterLeft[1]?.getAttribute("aria-selected"), "true", "ArrowLeft не переключил на Вторник");
+
+    // Возвращаемся на Понедельник
+    await act(async () => {
+      window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "1", bubbles: true }));
+    });
+  });
+
+  await step("Этап 3: добавление 8-го урока только классу 10А скрывает пустой хвост у остальных классов", async () => {
+    const addBtn10a = document.querySelector('[aria-label="Добавить урок у 10А"]');
+    assert.ok(addBtn10a, "нет кнопки '+ урок' у 10А");
+    await act(async () => {
+      addBtn10a.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+    // Теперь у 10А 8 слотов, а у 5А/5Б/9А/11А — по 7: должны появиться свернутые хвостовые ячейки у других классов
+    const tailPlaceholders = document.querySelectorAll("[data-inactive-tail-cell]");
+    assert.equal(tailPlaceholders.length, 4, "у остальных 4 классов первой смены 8-й слот должен быть скрыт");
+  });
+
+  await step("Этап 4: мультивыбор дней, копирование шаблона и отсутствие назойливого тултипа", async () => {
+    // На доске тултип «Настроить шаблон звонков этого дня» НЕ висит в DOM без задержки наведения
+    assert.ok(!text().includes("Настроить шаблон звонков этого дня →"), "тултип не должен перекрывать доску");
+
+    const findNavBtn = (label: string) =>
+      Array.from(document.querySelectorAll("nav button")).find((b) =>
+        (b.textContent ?? "").includes(label),
+      );
+    await act(async () => {
+      findNavBtn("Шаблоны")!.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+
+    // Создаём копию шаблона
+    const dupBtn = Array.from(document.querySelectorAll("button")).find((b) =>
+      (b.textContent ?? "").includes("Создать копию"),
+    );
+    assert.ok(dupBtn, "нет кнопки Создать копию шаблона");
+    await act(async () => {
+      dupBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+    assert.ok(text().includes("(копия)"), "копия шаблона не появилась в списке");
+
+    // Отмечаем все дни и применяем копию шаблона
+    const checkAllBtn = Array.from(document.querySelectorAll("button")).find((b) =>
+      (b.textContent ?? "").includes("Отметить все дни"),
+    );
+    assert.ok(checkAllBtn);
+    await act(async () => {
+      checkAllBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+    const applyCheckedBtn = Array.from(document.querySelectorAll("button")).find((b) =>
+      (b.textContent ?? "").includes("к выбранным дням"),
+    );
+    assert.ok(applyCheckedBtn, "нет кнопки применения шаблона к выбранным дням");
+    await act(async () => {
+      applyCheckedBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+
+    await act(async () => {
+      findNavBtn("Расписание")!.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+    assert.ok(text().includes("(копия)"), "назначенный шаблон отображается на плашке дня");
+  });
+
   await act(async () => root.unmount());
   window.close();
   console.log(`\nВсего DOM-проверок пройдено: ${passed}\n`);

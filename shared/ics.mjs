@@ -1,4 +1,4 @@
-const DAY_CODES = ["MO", "TU", "WE", "TH", "FR", "SA"];
+const DAY_CODES = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
 
 function escapeText(value) {
   return String(value ?? "")
@@ -70,7 +70,11 @@ export function buildClassIcs(state, classGroupId) {
 
   const monday = referenceMonday(state.meta?.academicYear);
   const lessons = state.lessons.filter((lesson) => lesson.classGroupId === classGroupId);
-  const days = Math.max(5, Math.min(6, state.schoolDays));
+  const activeDaySet = new Set(
+    Array.isArray(state.activeDays) && state.activeDays.length > 0
+      ? state.activeDays
+      : Array.from({ length: Math.max(5, Math.min(7, state.schoolDays || 5)) }, (_, i) => i),
+  );
   const dtstamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
 
   const calTitle = [state.meta?.schoolName, classGroup?.name ? `Расписание ${classGroup.name}` : "Расписание"]
@@ -90,7 +94,7 @@ export function buildClassIcs(state, classGroupId) {
   }
 
   for (const lesson of lessons) {
-    if (lesson.day >= days) continue;
+    if (!activeDaySet.has(lesson.day)) continue;
     const slot = lookupSlotForDay(lesson.day, lesson.slotId);
     if (!slot) continue;
     const subject = subjectById.get(lesson.subjectId);

@@ -13,6 +13,24 @@ import {
   serializeDictionaries,
   sortClassroomsNaturally,
 } from "../src/lib/dictionaries.ts";
+import {
+  formatTimeMaskInput,
+  getActiveDays,
+  normalizeTimeMaskOnBlur,
+  recalculateShiftSlots,
+  resetSingleSlotToGlobal,
+  resolveTemplateForContext,
+  updateSlotWithCascade,
+  validateBellSchedule,
+} from "../src/lib/bells.ts";
+import {
+  clearLessonsForDay,
+  copyClassToClass,
+  copyParallelToParallel,
+  detectClassDayWindows,
+  getVisibleSlotCountForClassDay,
+} from "../src/lib/classSlots.ts";
+import { ensureTemplates } from "../src/lib/templates.ts";
 import { CURRENT_SCHEMA_VERSION, migrateScheduleState } from "../shared/migrate.mjs";
 import type { Lesson, ScheduleState } from "../src/types.ts";
 
@@ -380,6 +398,179 @@ step("Этап 1: экспорт и импорт справочников в JSO
   assert.equal(res.next.lessons.length, 1, "существующий урок сохранён при merge-импорте");
   assert.ok(res.next.classrooms.length >= 48, "кабинеты импортированы");
   assert.ok(res.next.subjects.some((s) => s.defaultTeacherId), "привязка учителя по умолчанию сохранена");
+});
+
+step("Этап 2.1: гибкая учебная неделя (Пн–Вс, 5/6/7 дней и произвольный набор, экспорт Вс в ICS)", () => {
+  const state = tinyState();
+  let h: History = { past: [], present: state, future: [] };
+  h = scheduleReducer(h, { type: "schoolDays/update", days: 7 });
+  assert.deepEqual(getActiveDays(h.present), [0, 1, 2, 3, 4, 5, 6]);
+
+  // Произвольный набор Пн, Вт, Ср, Пт, Вс (без Чт и Сб)
+  h = scheduleReducer(h, { type: "activeDays/update", activeDays: [6, 2, 0, 1, 4] });
+  assert.deepEqual(getActiveDays(h.present), [0, 1, 2, 4, 6]);
+
+  // Урок в воскресенье экспортируется в ICS с кодом BYDAY=SU
+  h = scheduleReducer(h, {
+    type: "lesson/add",
+    lesson: lesson(h.present, { id: "sun_1", classGroupId: "c1", day: 6, slotId: "s1" }),
+  });
+  const ics = buildClassIcs(h.present, "c1");
+  assert.ok(ics.includes("BYDAY=SU"), "ICS должен поддерживать воскресенье (BYDAY=SU)");
+});
+
+step("Этап 2.2: двухуровневый пересчёт звонков сохраняет ручные правки и поддерживает сброс слота", () => {
+  const existing = [
+    { id: "s1", shiftId: "first", position: 1, start: "08:00", end: "08:40", manual: true },
+    { id: "s2", shiftId: "first", position: 2, start: "08:50", end: "09:35" },
+    { id: "s3", shiftId: "first", position: 3, start: "09:50", end: "10:35" },
+  ];
+  const cfg = {
+    startTime: "08:30",
+    lessonDuration: 40,
+    breakDuration: 10,
+    lessonsCount: 4,
+    longBreaks: [{ afterPosition: 2, durationMinutes: 20 }],
+  };
+  const rebuilt = recalculateShiftSlots({
+    shiftId: "first",
+    config: cfg,
+    existingSlots: existing,
+  });
+  assert.equal(rebuilt.length, 4, "добавлен 4-й слот по lessonsCount");
+  assert.equal(rebuilt[0]?.start, "08:00", "ручной 1-й слот сохранил начало 08:00");
+  assert.equal(rebuilt[0]?.end, "08:40", "ручной 1-й слот сохранил конец 08:40");
+  assert.equal(rebuilt[1]?.start, "08:50", "2-й слот оттолкнулся от конца ручного + 10 мин");
+  assert.equal(rebuilt[1]?.end, "09:30", "2-й слот пересчитан на 40 мин");
+  assert.equal(rebuilt[2]?.start, "09:50", "после 2-го слота учтена большая перемена 20 мин");
+
+  // Точечный сброс ручной правки 1-го слота возвращает его к глобальному 08:30–09:10
+  const afterReset = resetSingleSlotToGlobal({
+    shiftId: "first",
+    position: 1,
+    config: cfg,
+    slots: rebuilt,
+  });
+  const firstAfterReset = afterReset.find((s) => s.position === 1);
+  assert.equal(firstAfterReset?.manual, undefined);
+  assert.equal(firstAfterReset?.start, "08:30");
+  assert.equal(firstAfterReset?.end, "09:10");
+});
+
+step("Этап 2.2: живая валидация отличает ошибку наложения внутри смены от предупреждения стыка смен", () => {
+  const shifts = [
+    { id: "first", name: "Первая смена" },
+    { id: "second", name: "Вторая смена" },
+  ];
+  const crossShiftSlots = [
+    { id: "s1", shiftId: "first", position: 1, start: "13:00", end: "13:45" },
+    { id: "t1", shiftId: "second", position: 1, start: "13:15", end: "14:00" },
+  ];
+  const issues1 = validateBellSchedule(crossShiftSlots, shifts);
+  assert.equal(issues1.filter((i) => i.severity === "error").length, 0, "стык смен не должен быть ошибкой");
+  assert.equal(issues1.filter((i) => i.severity === "warning").length, 1, "стык смен даёт предупреждение");
+
+  const brokenSlots = [
+    { id: "s1", shiftId: "first", position: 1, start: "09:00", end: "08:45" },
+    { id: "s2", shiftId: "first", position: 2, start: "09:10", end: "09:55" },
+    { id: "s3", shiftId: "first", position: 3, start: "09:40", end: "10:25" },
+  ];
+  const issues2 = validateBellSchedule(brokenSlots, shifts);
+  assert.ok(issues2.filter((i) => i.severity === "error").length >= 2, "обнаружены ошибки end<=start и наложения");
+});
+
+step("Этап 2.2 и 4: приоритет шаблонов (глобально → день → параллель → класс), каскадный сдвиг и маска ЧЧ:ММ", () => {
+  const state = createDemoState();
+  const templates = ensureTemplates(state);
+  state.dayTemplates = { "0": "tpl_standard" };
+  state.gradeTemplates = { "5": "tpl_monday" };
+  state.classTemplates = { c_5b: "tpl_short" };
+
+  assert.equal(resolveTemplateForContext(state, templates, 0, "c_9a")?.id, "tpl_standard");
+  assert.equal(resolveTemplateForContext(state, templates, 0, "c_5a")?.id, "tpl_monday");
+  assert.equal(resolveTemplateForContext(state, templates, 0, "c_5b")?.id, "tpl_short");
+
+  // Каскадный сдвиг следующих уроков при изменении конца 1-го урока на +5 мин
+  const shifted = updateSlotWithCascade({
+    slots: [
+      { id: "a", shiftId: "first", position: 1, start: "08:30", end: "09:15" },
+      { id: "b", shiftId: "first", position: 2, start: "09:25", end: "10:10" },
+    ],
+    shiftId: "first",
+    position: 1,
+    patch: { end: "09:20" },
+    cascade: true,
+  });
+  assert.equal(shifted[0]?.manual, true);
+  assert.equal(shifted[1]?.start, "09:30");
+  assert.equal(shifted[1]?.end, "10:15");
+
+  assert.equal(formatTimeMaskInput("0830"), "08:30");
+  assert.equal(normalizeTimeMaskOnBlur("8:5"), "08:05");
+});
+
+step("Этап 3: разное число уроков у классов (5 у 5А и 8 у 10А), окна и копирование класс/параллель/очистка", () => {
+  const state = tinyState();
+  state.classGroups.push(
+    { id: "c_10a", name: "10А", shiftId: "first", order: 2 },
+    { id: "c_6a", name: "6А", shiftId: "first", order: 3 },
+    { id: "c_6b", name: "6Б", shiftId: "first", order: 4 },
+  );
+  let h: History = { past: [], present: state, future: [] };
+
+  // Выставляем 5 уроков у 5А (c1) и 8 уроков у 10А (c_10a) — слоты 4..8 должны автоматически достроиться
+  h = scheduleReducer(h, { type: "classSlots/set", classGroupId: "c1", day: 0, count: 5, scope: "class" });
+  h = scheduleReducer(h, { type: "classSlots/set", classGroupId: "c_10a", day: 0, count: 8, scope: "class" });
+
+  const firstSlots = h.present.slots.filter((s) => s.shiftId === "first");
+  assert.equal(firstSlots.length, 8, "смена автоматически расширилась до 8 слотов для 10А");
+  assert.equal(
+    getVisibleSlotCountForClassDay({ state: h.present, classGroupId: "c1", day: 0, shiftSlots: firstSlots }),
+    5,
+  );
+  assert.equal(
+    getVisibleSlotCountForClassDay({ state: h.present, classGroupId: "c_10a", day: 0, shiftSlots: firstSlots }),
+    8,
+  );
+
+  // Проверка «окна»: уроки на 1-м и 3-м слоте у c1 дают ровно 1 окно на s2, а пустой хвост 4..5 окном НЕ считается
+  h = scheduleReducer(h, {
+    type: "lesson/add",
+    lesson: lesson(h.present, { id: "w1", classGroupId: "c1", day: 0, slotId: "s1" }),
+  });
+  h = scheduleReducer(h, {
+    type: "lesson/add",
+    lesson: lesson(h.present, { id: "w3", classGroupId: "c1", day: 0, slotId: "s3" }),
+  });
+  const win = detectClassDayWindows({
+    lessons: h.present.lessons,
+    classGroupId: "c1",
+    day: 0,
+    shiftSlots: firstSlots,
+  });
+  assert.deepEqual(Array.from(win), ["s2"]);
+
+  // Копирование класс → класс и параллель 5 → 6, затем очистка дня
+  const afterClassCopy = copyClassToClass({
+    state: h.present,
+    fromClassId: "c1",
+    toClassId: "c2",
+    day: 0,
+  });
+  assert.equal(afterClassCopy.lessons.filter((l) => l.classGroupId === "c2" && l.day === 0).length, 2);
+
+  const { next: afterParallelCopy, copiedPairs } = copyParallelToParallel({
+    state: afterClassCopy,
+    fromGrade: "5",
+    toGrade: "6",
+    day: 0,
+  });
+  assert.equal(copiedPairs, 2);
+  assert.equal(afterParallelCopy.lessons.filter((l) => l.classGroupId === "c_6a" && l.day === 0).length, 2);
+
+  const cleared = clearLessonsForDay({ state: afterParallelCopy, day: 0, classIds: ["c_6a", "c_6b"] });
+  assert.equal(cleared.lessons.filter((l) => l.classGroupId === "c_6a" && l.day === 0).length, 0);
+  assert.equal(cleared.lessons.filter((l) => l.classGroupId === "c1" && l.day === 0).length, 2);
 });
 
 console.log(`\nВсего проверок пройдено: ${passed}\n`);

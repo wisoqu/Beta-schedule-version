@@ -5,8 +5,8 @@
  * в автономном (браузерном) режиме — в localStorage.
  */
 
-/** Индекс дня недели: 0 — понедельник … 5 — суббота. */
-export type DayIndex = 0 | 1 | 2 | 3 | 4 | 5;
+/** Индекс дня недели: 0 — понедельник … 6 — воскресенье. */
+export type DayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
 export const WEEKDAYS = 5; // Пн–Пт по умолчанию
 
@@ -14,6 +14,26 @@ export interface Shift {
   id: string;
   name: string;
   order: number;
+}
+
+/** Большая перемена после k-го урока длиной durationMinutes. */
+export interface LongBreakRule {
+  afterPosition: number;
+  durationMinutes: number;
+}
+
+/** Глобальные параметры звонков для одной смены (базовые или внутри шаблона дня). */
+export interface ShiftBellConfig {
+  /** Начало 1-го урока смены в формате HH:MM. */
+  startTime: string;
+  /** Длительность одного урока в минутах (например 45). */
+  lessonDuration: number;
+  /** Обычная перемена в минутах (например 10). */
+  breakDuration: number;
+  /** Количество уроков в смене по умолчанию (например 7). */
+  lessonsCount: number;
+  /** Большие перемены после указанных номеров уроков. */
+  longBreaks: LongBreakRule[];
 }
 
 /** Урок по времени внутри смены (строка сетки). */
@@ -28,6 +48,10 @@ export interface LessonSlot {
   end: string;
   /** Необязательная подпись режима дня (например, «Классный час»). */
   label?: string;
+  /** Если true — время этого урока отредактировано вручную и не затирается при глобальном пересчёте. */
+  manual?: boolean;
+  /** Ручная перемена ПОСЛЕ этого урока (в минутах), если задана явно. */
+  manualBreakAfter?: number;
 }
 
 /** Шаблон звонков и сетки времени (базовый день, сокращённый день, понедельник и т.д.). */
@@ -35,6 +59,10 @@ export interface BellTemplate {
   id: string;
   name: string;
   description?: string;
+  /** Цветовой ключ шаблона для легенды, недельной полосы и бейджей. */
+  color?: string;
+  /** Параметры генерации по сменам внутри этого шаблона (если отличаются от глобальных). */
+  shiftConfigs?: Record<string, ShiftBellConfig>;
   slots: LessonSlot[];
 }
 
@@ -108,10 +136,19 @@ export interface ScheduleState {
   };
   shifts: Shift[];
   slots: LessonSlot[];
+  /** Глобальные настройки длительности уроков и перемен по сменам (shiftId -> ShiftBellConfig). */
+  bellConfigs?: Record<string, ShiftBellConfig>;
   /** Шаблоны звонков (стандартный день, сокращённый день и т.д.). */
   templates?: BellTemplate[];
-  /** Привязка дня недели ("0".."5") к шаблону звонков (если отличается от базового). */
+  /** Привязка дня недели ("0".."6") к шаблону звонков. */
   dayTemplates?: Record<string, string>;
+  /** Необязательная привязка параллели ("5".."11") или конкретного класса (classId) к шаблону звонков. */
+  gradeTemplates?: Record<string, string>;
+  classTemplates?: Record<string, string>;
+  /** Индивидуальное число отображаемых слотов у класса в конкретный день: ключ `${classGroupId}|${day}` -> число уроков. */
+  classDaySlotCounts?: Record<string, number>;
+  /** Произвольный набор учебных дней недели (отсортированный массив индексов 0..6, Пн–Вс). */
+  activeDays?: number[];
   classGroups: ClassGroup[];
   teachers: Teacher[];
   classrooms: Classroom[];
@@ -119,7 +156,7 @@ export interface ScheduleState {
   lessons: Lesson[];
   /** Ключи конфликтов, отмеченных завучем как «это не ошибка». */
   acknowledged: string[];
-  /** Дни недели, включённые в расписание (5 — Пн–Пт или 6 — Пн–Сб). */
+  /** Дни недели (для обратной совместимости: 5, 6 или 7). */
   schoolDays: number;
 }
 

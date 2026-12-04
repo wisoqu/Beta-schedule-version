@@ -20,7 +20,7 @@ export interface ConflictContext {
 
 export function buildContext(state: ScheduleState): ConflictContext {
   const slotsByDay = new Map<number, Map<string, LessonSlot>>();
-  for (let d = 0; d < 6; d += 1) {
+  for (let d = 0; d < 7; d += 1) {
     const daySlots = effectiveSlotsForDay(state, d);
     slotsByDay.set(d, new Map(daySlots.map((s) => [s.id, s])));
   }

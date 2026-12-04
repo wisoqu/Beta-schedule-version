@@ -1,9 +1,10 @@
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 const NATURAL_COLLATOR = new Intl.Collator("ru", { numeric: true, sensitivity: "base" });
+const DEFAULT_COLORS = ["sky", "indigo", "amber", "emerald", "rose", "violet"];
 
 /**
- * Безопасная миграция сохранённого состояния расписания (v0 / v1 → CURRENT_SCHEMA_VERSION).
+ * Безопасная миграция сохранённого состояния расписания (v0 / v1 / v2 → CURRENT_SCHEMA_VERSION = 3).
  * Сохраняет все уроки, накладки, разовые отмены/замены и справочники пользователя,
  * дополняя недостающие поля значениями по умолчанию и отсортировав кабинеты естественно.
  */
@@ -25,6 +26,42 @@ export function migrateScheduleState(raw) {
   s.lessons = Array.isArray(s.lessons) ? s.lessons : [];
   s.acknowledged = Array.isArray(s.acknowledged) ? s.acknowledged : [];
   s.schoolDays = typeof s.schoolDays === "number" && [5, 6, 7].includes(s.schoolDays) ? s.schoolDays : 5;
+
+  // Миграция activeDays (произвольный набор Пн..Вс)
+  if (Array.isArray(s.activeDays) && s.activeDays.length > 0) {
+    const clean = Array.from(
+      new Set(s.activeDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)),
+    ).sort((a, b) => a - b);
+    s.activeDays = clean.length > 0 ? clean : Array.from({ length: s.schoolDays }, (_, i) => i);
+  } else {
+    s.activeDays = Array.from({ length: s.schoolDays }, (_, i) => i);
+  }
+
+  // Миграция цветов шаблонов
+  if (Array.isArray(s.templates)) {
+    s.templates = s.templates.map((tpl, idx) => ({
+      ...tpl,
+      color: typeof tpl.color === "string" && tpl.color ? tpl.color : DEFAULT_COLORS[idx % DEFAULT_COLORS.length],
+    }));
+  }
+
+  // Миграция глобальных bellConfigs по сменам, если ещё не заданы
+  if (!s.bellConfigs || typeof s.bellConfigs !== "object" || Array.isArray(s.bellConfigs)) {
+    const bellConfigs = {};
+    for (let i = 0; i < s.shifts.length; i += 1) {
+      const sh = s.shifts[i];
+      const shSlots = s.slots.filter((sl) => sl.shiftId === sh.id).sort((a, b) => a.position - b.position);
+      const firstStart = shSlots[0]?.start || (i === 0 ? "08:30" : "13:15");
+      bellConfigs[sh.id] = {
+        startTime: firstStart,
+        lessonDuration: 45,
+        breakDuration: 10,
+        lessonsCount: Math.max(1, shSlots.length || (i === 0 ? 7 : 6)),
+        longBreaks: i === 0 ? [{ afterPosition: 2, durationMinutes: 15 }, { afterPosition: 3, durationMinutes: 15 }] : [],
+      };
+    }
+    s.bellConfigs = bellConfigs;
+  }
 
   // Нормализация предметов (defaultTeacherId опционален)
   s.subjects = s.subjects.map((sub) => ({
@@ -50,7 +87,7 @@ export function migrateScheduleState(raw) {
     defaultTeacherId: sub.defaultTeacherId && teacherIdSet.has(sub.defaultTeacherId) ? sub.defaultTeacherId : undefined,
   }));
 
-  // Автовычисление этажа (если не заполнен) по первой цифре многозначного номера и естественная сортировка кабинетов
+  // Автовычисление этажа и естественная сортировка кабинетов
   s.classrooms = s.classrooms
     .map((room) => {
       const floor = room.floor !== undefined && room.floor !== "" ? String(room.floor) : inferRoomFloor(room.name);
@@ -60,6 +97,20 @@ export function migrateScheduleState(raw) {
       };
     })
     .sort((a, b) => NATURAL_COLLATOR.compare(String(a.name || ""), String(b.name || "")));
+
+  // Чистим несуществующие ключи classDaySlotCounts
+  if (s.classDaySlotCounts && typeof s.classDaySlotCounts === "object" && !Array.isArray(s.classDaySlotCounts)) {
+    const classIds = new Set(s.classGroups.map((c) => c.id));
+    const cleaned = {};
+    for (const [k, v] of Object.entries(s.classDaySlotCounts)) {
+      const [cid, dayStr] = k.split("|");
+      const dayNum = Number(dayStr);
+      if (cid && classIds.has(cid) && Number.isInteger(dayNum) && dayNum >= 0 && dayNum <= 6 && Number.isInteger(v) && v >= 0 && v <= 30) {
+        cleaned[k] = v;
+      }
+    }
+    s.classDaySlotCounts = cleaned;
+  }
 
   return s;
 }
