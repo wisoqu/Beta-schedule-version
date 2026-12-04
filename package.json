@@ -9,7 +9,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "node server/index.mjs preview",
     "lint": "tsc --noEmit",
-    "test": "tsx tests/verify.ts && tsx tests/frontend.tsx && node tests/server.mjs && tsx tests/fullstack.tsx",
+    "test:install": "bash tests/install-sim.sh",
+    "test": "tsx tests/verify.ts && tsx tests/frontend.tsx && node tests/server.mjs && tsx tests/fullstack.tsx && bash tests/install-sim.sh",
     "check": "npm run lint && npm test && npm run build",
     "start": "node server/index.mjs"
   },

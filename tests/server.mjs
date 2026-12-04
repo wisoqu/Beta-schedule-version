@@ -40,6 +40,20 @@ try {
  const invalid=structuredClone(state);invalid.lessons.push({...invalid.lessons[0],id:'duplicate'});r=await request('/api/state',{method:'PUT',headers,body:JSON.stringify({version:2,state:invalid})});assert.equal(r.status,400);
  r=await request('/api/state',{method:'PUT',headers:{...headers,origin:'https://evil.example'},body:'{}'});assert.equal(r.status,403);
  let events=await (await request('/api/events',{headers})).json();assert.match(events[0].message,/отмен/iu);
+ // Проверяем живую ICS-ссылку класса и healthcheck
+ assert.equal((await request('/api/health')).status,200);
+ assert.equal((await request('/api/health/db')).status,200);
+ const feedRes=await request('/api/feeds/c',{method:'POST',headers,body:JSON.stringify({})});
+ assert.equal(feedRes.status,200);
+ const feedData=await feedRes.json();
+ assert.ok(feedData.token && feedData.path.startsWith('/ics/'));
+ const icsRes=await request(feedData.path);
+ assert.equal(icsRes.status,200);
+ const icsBody=await icsRes.text();
+ assert.match(icsBody,/BEGIN:VCALENDAR/);
+ assert.match(icsBody,/EXDATE/);
+ assert.equal((await request('/api/feeds/c',{method:'DELETE',headers})).status,200);
+ assert.equal((await request(feedData.path)).status,404);
  await stop();await start();
  r=await request('/api/state',{headers}); const saved=await r.json();assert.equal(saved.version,2);assert.deepEqual(saved.state.lessons[0].cancelledDates,['2026-12-07']);
  assert.equal((await request('/api/logout',{method:'POST',headers})).status,200);

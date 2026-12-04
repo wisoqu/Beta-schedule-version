@@ -33,6 +33,7 @@ interface Draft {
   teacherId: string;
   classroomId: string;
   note: string;
+  mergePartnerClassId: string;
 }
 
 const inputClass =
@@ -56,6 +57,7 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({ state, weekOffset, t
         teacherId: existing.teacherId,
         classroomId: existing.classroomId,
         note: existing.note,
+        mergePartnerClassId: "",
       };
     }
     const create = target.createAt;
@@ -67,6 +69,7 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({ state, weekOffset, t
       teacherId: "",
       classroomId: "",
       note: "",
+      mergePartnerClassId: "",
     };
   }, [existing, state.classGroups, state.slots, state.subjects, target.createAt]);
 
@@ -142,13 +145,38 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({ state, weekOffset, t
       teacherId: draft.teacherId,
       classroomId: draft.classroomId,
       note: draft.note,
-      mergedWithId: existing?.mergedWithId ?? null,
+      mergedWithId: existing?.mergedWithId ?? (draft.mergePartnerClassId ? "draft_partner" : null),
     };
+    const partnerDraft: Lesson[] =
+      !existing && draft.mergePartnerClassId
+        ? [
+            {
+              ...draftLesson,
+              id: "draft_partner",
+              classGroupId: draft.mergePartnerClassId,
+              mergedWithId: lessonId,
+            },
+          ]
+        : [];
+    const baseLessons =
+      !existing && draft.mergePartnerClassId
+        ? state.lessons.filter(
+            (l) =>
+              !(
+                l.classGroupId === draft.mergePartnerClassId &&
+                l.slotId === draft.slotId &&
+                l.day === draft.day
+              ),
+          )
+        : state.lessons;
     const lessons = existing
-      ? state.lessons.map((l) => (l.id === existing.id ? draftLesson : l))
-      : [...state.lessons, draftLesson];
+      ? baseLessons.map((l) => (l.id === existing.id ? draftLesson : l))
+      : [...baseLessons, draftLesson, ...partnerDraft];
     const ctx = buildContext({ ...state, lessons });
-    return detectConflicts(ctx).filter((conflict) => conflict.lessonIds.includes(lessonId));
+    return detectConflicts(ctx).filter(
+      (conflict) =>
+        conflict.lessonIds.includes(lessonId) || conflict.lessonIds.includes("draft_partner"),
+    );
   }, [draft, existing, state]);
 
   const shift = state.shifts.find((s) => s.id === shiftId);
@@ -163,6 +191,26 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({ state, weekOffset, t
         window.alert("В этой ячейке уже есть урок. Выберите свободное время или отредактируйте существующий урок.");
         return;
       }
+      if (draft.mergePartnerClassId) {
+        const occupied = state.lessons.find(
+          (l) =>
+            l.classGroupId === draft.mergePartnerClassId &&
+            l.day === draft.day &&
+            l.slotId === draft.slotId,
+        );
+        if (occupied?.mergedWithId) {
+          window.alert("В выбранном втором классе уже есть другой совмещённый урок.");
+          return;
+        }
+        if (
+          occupied &&
+          !window.confirm(
+            "Во втором классе уже стоит урок. При объединении в совмещёнку он будет заменён текущим уроком. Продолжить?",
+          )
+        ) {
+          return;
+        }
+      }
       const lesson: Lesson = {
         id: makeId("lesson"),
         classGroupId: draft.classGroupId,
@@ -175,6 +223,13 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({ state, weekOffset, t
         mergedWithId: null,
       };
       dispatch({ type: "lesson/add", lesson });
+      if (draft.mergePartnerClassId) {
+        dispatch({
+          type: "lesson/merge",
+          id: lesson.id,
+          partnerClassId: draft.mergePartnerClassId,
+        });
+      }
       onClose();
       return;
     }
@@ -223,6 +278,8 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({ state, weekOffset, t
       ...prev,
       classGroupId: nextClassId,
       slotId: matching?.id ?? sameShiftSlots[0]?.id ?? prev.slotId,
+      mergePartnerClassId:
+        prev.mergePartnerClassId === nextClassId ? "" : prev.mergePartnerClassId,
     }));
   };
 
@@ -460,6 +517,27 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({ state, weekOffset, t
                 ))}
               </select>
             )}
+          </div>
+        ) : mergeCandidates.length > 0 ? (
+          <div className="rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
+            <span className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-500 dark:text-zinc-400">
+              <Users size={13} />
+              Совмещённый урок со вторым классом («совмещёнка»)
+            </span>
+            <select
+              className={inputClass}
+              value={draft.mergePartnerClassId}
+              onChange={(event) =>
+                setDraft((prev) => ({ ...prev, mergePartnerClassId: event.target.value }))
+              }
+            >
+              <option value="">{t("editor.mergeNone")}</option>
+              {mergeCandidates.map((id) => (
+                <option key={id} value={id}>
+                  {state.classGroups.find((c) => c.id === id)?.name}
+                </option>
+              ))}
+            </select>
           </div>
         ) : null}
 

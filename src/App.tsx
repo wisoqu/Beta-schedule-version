@@ -16,7 +16,11 @@ import { useUI } from "./store/ui.tsx";
 import { buildContext, detectConflicts, partitionConflicts } from "./lib/conflicts.ts";
 import { planMove } from "./lib/moves.ts";
 
-const App: React.FC = () => {
+interface AppProps {
+  apiFetch?: (url: string, options?: RequestInit) => Promise<Response>;
+}
+
+const App: React.FC<AppProps> = ({ apiFetch }) => {
   const { state, dispatch } = useScheduleStore();
   const { t, pushToast } = useUI();
 
@@ -166,6 +170,7 @@ const App: React.FC = () => {
       {showExport ? (
         <ExportModal
           state={state}
+          apiFetch={apiFetch}
           onPrint={handlePrint}
           onClose={() => setShowExport(false)}
         />

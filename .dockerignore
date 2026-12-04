@@ -3,6 +3,6 @@ dist
 .git
 .env*
 !.env.example
-data
+/data
 .cache
 coverage

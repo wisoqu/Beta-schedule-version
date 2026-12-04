@@ -5,6 +5,8 @@ import type { Conflict, Lesson, ScheduleState } from "../types.ts";
 import { classesOfShift } from "../lib/moves.ts";
 import { LessonCard } from "./LessonCard.tsx";
 import { useUI } from "../store/ui.tsx";
+import { useScheduleStore } from "../store/scheduleStore.tsx";
+import { createDemoState } from "../data/seed.ts";
 
 interface ScheduleBoardProps {
   state: ScheduleState;
@@ -57,7 +59,8 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
   onCreateLesson,
   onMoveLesson,
 }) => {
-  const { t } = useUI();
+  const { t, pushToast } = useUI();
+  const { dispatch, replaceState } = useScheduleStore();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragInfo | null>(null);
   const ghostRef = useRef<HTMLDivElement | null>(null);
@@ -257,8 +260,30 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
     return (
       <div className="mx-auto my-10 max-w-xl rounded-2xl border border-zinc-200 bg-white p-7 text-center shadow-sm dark:border-zinc-700 dark:bg-zinc-900">
         <h2 className="text-xl font-bold">Начнём с классов</h2>
-        <p className="mt-3 text-base text-zinc-600 dark:text-zinc-300">Для этой смены ещё нет классов. Добавьте классы и педагогов в справочниках, затем нажмите на свободную ячейку доски, чтобы поставить урок.</p>
-        <button type="button" onClick={onOpenDictionaries} className="mt-5 rounded-lg bg-sky-700 px-5 py-3 font-semibold text-white hover:bg-sky-800">Открыть справочники</button>
+        <p className="mt-3 text-base text-zinc-600 dark:text-zinc-300">
+          Для этой смены ещё нет классов. Добавьте классы и педагогов в справочниках или загрузите готовое демонстрационное расписание для знакомства с доской.
+        </p>
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={onOpenDictionaries}
+            className="rounded-lg bg-sky-700 px-5 py-3 font-semibold text-white hover:bg-sky-800"
+          >
+            Открыть справочники
+          </button>
+          {state.classGroups.length === 0 && state.lessons.length === 0 ? (
+            <button
+              type="button"
+              onClick={() => {
+                replaceState(createDemoState());
+                pushToast("Загружен демонстрационный пример расписания", "success");
+              }}
+              className="rounded-lg border border-zinc-300 bg-white px-5 py-3 font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
+            >
+              Загрузить демо-пример
+            </button>
+          ) : null}
+        </div>
       </div>
     );
   }
@@ -307,49 +332,35 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
                 if (lesson) {
                   const occurrence = lessonOnDate(lesson, dateForDay(day, weekOffset));
                   const partner = lesson.mergedWithId ? lessonById.get(lesson.mergedWithId) : undefined;
-                  const partnerIsLeft = false;
+                  const partnerName = partner ? classNameById.get(partner.classGroupId) : undefined;
+                  const conflict = conflictLessonIds.has(lesson.id);
+                  const dimmed =
+                    (filterTeacherId !== "" && occurrence.teacherId !== filterTeacherId) ||
+                    (filterClassroomId !== "" && occurrence.classroomId !== filterClassroomId);
 
-                  if (!partnerIsLeft) {
-                    const span = 1;
-                    const partnerName = partner ? classNameById.get(partner.classGroupId) : undefined;
-                    const conflict = conflictLessonIds.has(lesson.id);
-                    const dimmed =
-                      (filterTeacherId !== "" && occurrence.teacherId !== filterTeacherId) ||
-                      (filterClassroomId !== "" && occurrence.classroomId !== filterClassroomId);
-
-                    card = (
-                      <div
-                        className="absolute inset-y-0 left-0 right-0"
-                        style={
-                          span > 1
-                            ? ({
-                                width: `calc(var(--span) * 100% + (var(--span) - 1) * var(--gap))`,
-                                "--span": String(span),
-                              } as React.CSSProperties)
-                            : undefined
-                        }
-                      >
-                        <LessonCard
-                          subject={subjectById.get(occurrence.subjectId)}
-                          teacher={teacherById.get(occurrence.teacherId)}
-                          classroom={classroomById.get(occurrence.classroomId)}
-                          changed={Boolean(lesson.overrides?.[dateForDay(day, weekOffset)])}
-                          cancelled={isCancelled(lesson, dateForDay(day, weekOffset))}
-                          conflict={conflict}
-                          dimmed={dimmed}
-                          merged={Boolean(partner)}
-                          mergedLabel={partnerName}
-                          onPointerDown={(event) => startDrag(event, lesson)}
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter" || event.key === " ") {
-                              event.preventDefault();
-                              onOpenLesson(lesson.id);
-                            }
-                          }}
-                        />
-                      </div>
-                    );
-                  }
+                  card = (
+                    <div className="absolute inset-y-0 left-0 right-0">
+                      <LessonCard
+                        subject={subjectById.get(occurrence.subjectId)}
+                        teacher={teacherById.get(occurrence.teacherId)}
+                        classroom={classroomById.get(occurrence.classroomId)}
+                        note={occurrence.note}
+                        changed={Boolean(lesson.overrides?.[dateForDay(day, weekOffset)])}
+                        cancelled={isCancelled(lesson, dateForDay(day, weekOffset))}
+                        conflict={conflict}
+                        dimmed={dimmed}
+                        merged={Boolean(partner)}
+                        mergedLabel={partnerName}
+                        onPointerDown={(event) => startDrag(event, lesson)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            onOpenLesson(lesson.id);
+                          }
+                        }}
+                      />
+                    </div>
+                  );
                 }
 
                 return (
@@ -373,6 +384,29 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
               })}
             </Fragment>
           ))}
+
+          <div className="col-span-full pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                const last = slots[slots.length - 1];
+                const [h, m] = (last?.end ?? "07:35").split(":").map(Number);
+                const startMin = (h ?? 7) * 60 + (m ?? 35) + 10;
+                const fmt = (n: number) =>
+                  `${String(Math.floor(n / 60) % 24).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
+                dispatch({
+                  type: "slot/add",
+                  shiftId,
+                  start: fmt(startMin),
+                  end: fmt(startMin + 45),
+                });
+                pushToast("Добавлена строка урока в текущую смену", "success");
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-zinc-300 bg-white/70 px-4 py-2.5 text-xs font-semibold text-zinc-600 transition hover:border-sky-400 hover:bg-sky-50 hover:text-sky-800 dark:border-zinc-700 dark:bg-zinc-900/50 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            >
+              + Добавить строку урока по времени ({slots.length + 1}-й урок)
+            </button>
+          </div>
         </div>
       </div>
 

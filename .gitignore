@@ -8,6 +8,6 @@ dist-ssr
 .env.*
 !.env.example
 coverage
-data/
+/data/
 
 .cache/

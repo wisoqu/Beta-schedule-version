@@ -262,7 +262,7 @@ step("разовая отмена совмещёнки синхронизиру�
   state.lessons = [lesson(state, { id: "a", classGroupId: "c1", slotId: "s1", mergedWithId: "b" }), lesson(state, { id: "b", classGroupId: "c2", slotId: "s1", mergedWithId: "a" })];
   const history = scheduleReducer({ past: [], present: state, future: [] }, {type: "lesson/update", id: "a", patch: {cancelledDates: ["2026-12-07"]}});
   assert.deepEqual(history.present.lessons[1]?.cancelledDates, ["2026-12-07"]);
-  assert.match(buildClassIcs(history.present, "c1"), /EXDATE:20261207T/);
+  assert.match(buildClassIcs(history.present, "c1"), /EXDATE(?:;TZID=[^:]+)?:20261207T/);
 });
 
 step("объединение занятых ячеек и разделение сохраняет оба урока", () => {
@@ -292,7 +292,7 @@ step("разовая замена сохраняется в календаре �
   const overrides={"2026-12-07":{teacherId:"te2"}};
   const result=scheduleReducer({past:[],present:state,future:[]},{type:"lesson/update",id:"a",patch:{overrides}});
   assert.deepEqual(result.present.lessons[1]?.overrides,overrides);
-  const ics=buildClassIcs(result.present,"c1"); assert.match(ics,/EXDATE:20261207T/); assert.match(ics,/UID:a-2026-12-07@beta-schedule/);
+  const ics=buildClassIcs(result.present,"c1"); assert.match(ics,/EXDATE(?:;TZID=[^:]+)?:20261207T/); assert.match(ics,/UID:a-2026-12-07@beta-schedule/);
 });
 
 step("смена класса с уроками не оставляет уроки в старой смене", () => {
