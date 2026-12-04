@@ -1,4 +1,5 @@
 import type { ScheduleState } from "../types.ts";
+import { migrateScheduleState } from "../../shared/migrate.mjs";
 
 const STORAGE_KEY = "school-schedule-beta:v1";
 
@@ -23,11 +24,11 @@ export function loadState(): ScheduleState | null {
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!isScheduleState(parsed)) return null;
-    return {
+    return migrateScheduleState({
       ...parsed,
       acknowledged: Array.isArray(parsed.acknowledged) ? parsed.acknowledged : [],
       schoolDays: typeof parsed.schoolDays === "number" ? parsed.schoolDays : 5,
-    };
+    }) as ScheduleState;
   } catch {
     return null;
   }

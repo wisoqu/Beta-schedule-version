@@ -261,6 +261,65 @@ async function main() {
     assert.ok(document.querySelectorAll("[data-board-cell]").length > 20, "не вернулся раздел Расписание");
   });
 
+  await step("Этап 1: выбор предмета чипом в редакторе подставляет учителя и основной кабинет", async () => {
+    const emptyCells = Array.from(document.querySelectorAll("[data-board-cell]")) as HTMLElement[];
+    const freeCell = emptyCells.find(
+      (cell) => !cell.querySelector(".lesson-card") && cell.querySelector("button"),
+    );
+    assert.ok(freeCell);
+    await act(async () => {
+      freeCell.querySelector("button")!.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+    // Кликаем по чипу предмета «Физика» (у него учитель по умолчанию Волков Д.Н., основной кабинет 404)
+    const physChip = Array.from(document.querySelectorAll('[role="dialog"] button')).find(
+      (b) => b.textContent?.trim() === "Физика",
+    );
+    assert.ok(physChip, "не найден чип предмета Физика");
+    await act(async () => {
+      physChip.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+    const selects = Array.from(document.querySelectorAll('[role="dialog"] select')) as HTMLSelectElement[];
+    const hasVolkov = selects.some((sel) =>
+      Array.from(sel.selectedOptions).some((opt) => opt.textContent?.includes("Волков Д.Н.")),
+    );
+    const hasRoom404 = selects.some((sel) =>
+      Array.from(sel.selectedOptions).some((opt) => opt.textContent?.includes("404")),
+    );
+    assert.ok(hasVolkov, "учитель по умолчанию не подставился кликом по чипу");
+    assert.ok(hasRoom404, "основной кабинет учителя не подставился автоматически");
+    const close = document.querySelector('[aria-label="Закрыть"]');
+    await act(async () => {
+      close?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+  });
+
+  await step("Этап 1: генератор классов и показ числа удаляемых уроков работают в справочниках", async () => {
+    const findNavBtn = (label: string) =>
+      Array.from(document.querySelectorAll("nav button")).find((b) =>
+        (b.textContent ?? "").includes(label),
+      );
+    await act(async () => {
+      findNavBtn("Редактирование")!.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+    const genToggle = Array.from(document.querySelectorAll("button")).find((b) =>
+      (b.textContent ?? "").includes("Генератор параллелей"),
+    );
+    assert.ok(genToggle, "нет кнопки Генератор параллелей");
+    await act(async () => {
+      genToggle.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+    assert.ok(text().includes("Предпросмотр"), "нет предпросмотра списка классов");
+    const delete5a = document.querySelector('[aria-label="Удалить: 5А"]');
+    assert.ok(delete5a, "нет кнопки удаления класса 5А");
+    await act(async () => {
+      delete5a.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+    assert.ok(text().includes("Пропадёт уроков в расписании:"), "не показано количество удаляемых уроков");
+    await act(async () => {
+      findNavBtn("Расписание")!.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+  });
+
   await act(async () => root.unmount());
   window.close();
   console.log(`\nВсего DOM-проверок пройдено: ${passed}\n`);

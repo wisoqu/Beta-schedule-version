@@ -5,7 +5,7 @@ export function validateSchedule(s) {
  const optText=x=>x===undefined || text(x);
  const id=x=>typeof x==='string' && x.length>0 && x.length<=150;
  const arrays=['shifts','slots','classGroups','teachers','classrooms','subjects','lessons','acknowledged'];
- if(!object(s)||!object(s.meta)||!text(s.meta.schoolName)||!text(s.meta.academicYear)||!optText(s.meta.timezone)||!optText(s.meta.description)||![5,6].includes(s.schoolDays)||arrays.some(k=>!Array.isArray(s[k])||s[k].length>20000)) return 'Некорректная структура расписания.';
+ if(!object(s)||(s.schemaVersion!==undefined&&(!Number.isInteger(s.schemaVersion)||s.schemaVersion<1||s.schemaVersion>100))||!object(s.meta)||!text(s.meta.schoolName)||!text(s.meta.academicYear)||!optText(s.meta.timezone)||!optText(s.meta.description)||![5,6,7].includes(s.schoolDays)||arrays.some(k=>!Array.isArray(s[k])||s[k].length>20000)) return 'Некорректная структура расписания.';
  for(const k of arrays.filter(k=>k!=='acknowledged')) {
    if(s[k].some(x=>!object(x)||!id(x.id)) || new Set(s[k].map(x=>x.id)).size!==s[k].length) return `Некорректные или повторяющиеся записи: ${k}.`;
  }
@@ -29,9 +29,9 @@ export function validateSchedule(s) {
    }
  }
  if(s.classGroups.some(x=>!text(x.name)||!shifts.has(x.shiftId)||!Number.isFinite(x.order)||!optText(x.description))) return 'Некорректный список классов.';
- if(s.teachers.some(x=>!text(x.fullName)||!Array.isArray(x.subjects)||x.subjects.some(y=>!subjects.has(y))||!optText(x.position)||!optText(x.description))) return 'Некорректный список педагогов.';
+ if(s.teachers.some(x=>!text(x.fullName)||!Array.isArray(x.subjects)||x.subjects.some(y=>!subjects.has(y))||!optText(x.position)||!optText(x.description)||(x.defaultClassroomId!==undefined&&x.defaultClassroomId!==''&&!rooms.has(x.defaultClassroomId)))) return 'Некорректный список педагогов.';
  if(s.classrooms.some(x=>!text(x.name)||!optText(x.floor)||!optText(x.role)||!optText(x.description)||(x.capacity!==undefined&&(!Number.isFinite(x.capacity)||x.capacity<0||x.capacity>5000)))) return 'Некорректный список кабинетов.';
- if(s.subjects.some(x=>!text(x.name)||!text(x.shortName))) return 'Некорректный список предметов.';
+ if(s.subjects.some(x=>!text(x.name)||!text(x.shortName)||(x.defaultTeacherId!==undefined&&x.defaultTeacherId!==''&&!teachers.has(x.defaultTeacherId)))) return 'Некорректный список предметов.';
  const cells=new Set();
  for(const l of s.lessons) {
   const cl=classes.get(l.classGroupId), slot=slots.get(l.slotId);

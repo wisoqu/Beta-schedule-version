@@ -4,6 +4,16 @@ import { buildContext, detectConflicts, partitionConflicts } from "../src/lib/co
 import { planMove } from "../src/lib/moves.ts";
 import { scheduleReducer, type History } from "../src/lib/actions.ts";
 import { buildClassIcs } from "../src/lib/ics.ts";
+import {
+  buildClassroomSuggestions,
+  generateClassNames,
+  generateClassroomNames,
+  getClassroomFloor,
+  parseAndApplyDictionaries,
+  serializeDictionaries,
+  sortClassroomsNaturally,
+} from "../src/lib/dictionaries.ts";
+import { CURRENT_SCHEMA_VERSION, migrateScheduleState } from "../shared/migrate.mjs";
 import type { Lesson, ScheduleState } from "../src/types.ts";
 
 let passed = 0;
@@ -300,6 +310,76 @@ step("смена класса с уроками не оставляет урок
   const history: History={past:[],present:state,future:[]};
   const result=scheduleReducer(history,{type:"classGroup/update",id:"c1",patch:{shiftId:"second"}});
   assert.equal(result,history);
+});
+
+step("Этап 1: естественная сортировка кабинетов (2, 10, 101, 209, 209А)", () => {
+  const unsorted = [
+    { id: "1", name: "209А" },
+    { id: "2", name: "10" },
+    { id: "3", name: "101" },
+    { id: "4", name: "2" },
+    { id: "5", name: "209" },
+  ];
+  assert.deepEqual(
+    sortClassroomsNaturally(unsorted).map((x) => x.name),
+    ["2", "10", "101", "209", "209А"],
+  );
+  assert.equal(getClassroomFloor({ name: "209А", floor: undefined }), "2");
+  assert.equal(getClassroomFloor({ name: "10", floor: undefined }), "");
+});
+
+step("Этап 1: генераторы параллелей классов и диапазонов кабинетов", () => {
+  const classes = generateClassNames(5, 6, "А", "В");
+  assert.deepEqual(classes, ["5А", "5Б", "5В", "6А", "6Б", "6В"]);
+  const rooms = generateClassroomNames({ from: 208, to: 209, suffixes: ["", "А"] });
+  assert.deepEqual(rooms, ["208", "208А", "209", "209А"]);
+});
+
+step("Этап 1: подсказки кабинетов поднимают свободные и основной кабинет учителя наверх", () => {
+  const state = tinyState();
+  state.classrooms = [
+    { id: "r_101", name: "101" },
+    { id: "r_205", name: "205" },
+    { id: "r_102", name: "102" },
+  ];
+  state.teachers = [{ id: "te1", fullName: "Иванова М.П.", subjects: ["sub1"], defaultClassroomId: "r_205" }];
+  // Занимаем 101 на первом уроке у 5Б
+  state.lessons = [lesson(state, { id: "busy1", classGroupId: "c2", slotId: "s1", classroomId: "r_101" })];
+
+  const suggestions = buildClassroomSuggestions({
+    state,
+    day: 0,
+    slotId: "s1",
+    teacherId: "te1",
+  });
+  // Первым должен быть основной свободный кабинет учителя (205), затем свободный 102, затем занятый 101
+  assert.deepEqual(suggestions.map((s) => s.classroom.name), ["205", "102", "101"]);
+  assert.equal(suggestions[2]?.busy, true);
+  assert.match(suggestions[2]?.occupiedBy[0] ?? "", /5Б/);
+});
+
+step("Этап 1: миграция схемы сохраняет старые уроки и сортирует кабинеты", () => {
+  const legacy = tinyState();
+  delete legacy.schemaVersion;
+  legacy.classrooms = [{ id: "r2", name: "209А" }, { id: "r1", name: "101" }];
+  legacy.lessons = [lesson(legacy, { id: "l1" })];
+  const migrated = migrateScheduleState(legacy) as ScheduleState;
+  assert.equal(migrated.schemaVersion, CURRENT_SCHEMA_VERSION);
+  assert.deepEqual(migrated.classrooms.map((c) => c.name), ["101", "209А"]);
+  assert.equal(migrated.classrooms[1]?.floor, "2");
+  assert.equal(migrated.lessons.length, 1);
+});
+
+step("Этап 1: экспорт и импорт справочников в JSON (merge без потери уроков)", () => {
+  const source = createDemoState();
+  const json = serializeDictionaries(source);
+  const target = tinyState();
+  target.lessons = [lesson(target, { id: "keep_me", classGroupId: "c1" })];
+  const res = parseAndApplyDictionaries(target, json, "merge");
+  assert.ok(res.ok);
+  assert.equal(res.next.lessons.length, 1, "существующий урок сохранён при merge-импорте");
+  assert.ok(res.next.classrooms.length >= 48, "кабинеты импортированы");
+  assert.ok(res.next.subjects.some((s) => s.defaultTeacherId), "привязка учителя по умолчанию сохранена");
 });
 
 console.log(`\nВсего проверок пройдено: ${passed}\n`);
