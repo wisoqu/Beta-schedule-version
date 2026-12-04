@@ -1,0 +1,309 @@
+import type {
+  Classroom,
+  ClassGroup,
+  Lesson,
+  ScheduleState,
+  Subject,
+  Teacher,
+} from "../types.ts";
+
+export type ScheduleAction =
+  | { type: "lesson/add"; lesson: Lesson }
+  | { type: "lesson/update"; id: string; patch: Partial<Lesson> }
+  | { type: "lesson/remove"; id: string }
+  | { type: "lesson/apply"; changes: Assignment[] }
+  | { type: "lesson/merge"; id: string; partnerClassId: string }
+  | { type: "lesson/unmerge"; id: string }
+  | { type: "teacher/add"; teacher: Teacher }
+  | { type: "teacher/update"; id: string; patch: Partial<Teacher> }
+  | { type: "teacher/remove"; id: string }
+  | { type: "classroom/add"; classroom: Classroom }
+  | { type: "classroom/update"; id: string; patch: Partial<Classroom> }
+  | { type: "classroom/remove"; id: string }
+  | { type: "subject/add"; subject: Subject }
+  | { type: "subject/update"; id: string; patch: Partial<Subject> }
+  | { type: "subject/remove"; id: string }
+  | { type: "classGroup/add"; classGroup: ClassGroup }
+  | { type: "classGroup/update"; id: string; patch: Partial<ClassGroup> }
+  | { type: "classGroup/remove"; id: string }
+  | { type: "slot/add"; shiftId: string; start: string; end: string }
+  | { type: "slot/update"; id: string; patch: Partial<{ position: number; start: string; end: string }> }
+  | { type: "slot/remove"; id: string }
+  | { type: "meta/update"; patch: Partial<ScheduleState["meta"]> }
+  | { type: "schoolDays/update"; days: number }
+  | { type: "ack/toggle"; key: string }
+  | { type: "state/replace"; state: ScheduleState };
+
+/** Новое положение урока на доске. */
+export interface Assignment {
+  lessonId: string;
+  classGroupId: string;
+  slotId: string;
+  day: number;
+}
+
+const HISTORY_LIMIT = 80;
+
+function clone(state: ScheduleState): ScheduleState {
+  return structuredClone(state);
+}
+
+/** Ключ ячейки доски: день + слот + класс. */
+export function cellKey(day: number, slotId: string, classGroupId: string): string {
+  return `${day}|${slotId}|${classGroupId}`;
+}
+
+function applyAction(state: ScheduleState, action: ScheduleAction): ScheduleState {
+  const next = clone(state);
+
+  switch (action.type) {
+    case "lesson/add": {
+      next.lessons.push(action.lesson);
+      return next;
+    }
+
+    case "lesson/update": {
+      const lesson = next.lessons.find((l) => l.id === action.id);
+      if (!lesson) return state;
+      Object.assign(lesson, action.patch);
+      // Партнёр по совмещёнке всегда остаётся синхронным по содержанию.
+      if (lesson.mergedWithId) {
+        const partner = next.lessons.find((l) => l.id === lesson.mergedWithId);
+        if (partner) {
+          partner.subjectId = lesson.subjectId;
+          partner.teacherId = lesson.teacherId;
+          partner.classroomId = lesson.classroomId;
+          partner.note = lesson.note;
+          partner.cancelledDates = lesson.cancelledDates;
+          partner.overrides = lesson.overrides;
+          partner.day = lesson.day;
+          partner.slotId = lesson.slotId;
+        }
+      }
+      return next;
+    }
+
+    case "lesson/remove": {
+      const lesson = state.lessons.find((l) => l.id === action.id);
+      next.lessons = next.lessons.filter((l) => l.id !== action.id);
+      if (lesson?.mergedWithId) {
+        next.lessons = next.lessons.filter((l) => l.id !== lesson.mergedWithId);
+      }
+      // Если удаляемый урок был партнёром — разводим оставшегося.
+      for (const l of next.lessons) {
+        if (l.mergedWithId === action.id) l.mergedWithId = null;
+      }
+      return next;
+    }
+
+    case "lesson/apply": {
+      for (const change of action.changes) {
+        const lesson = next.lessons.find((l) => l.id === change.lessonId);
+        if (!lesson) continue;
+        lesson.classGroupId = change.classGroupId;
+        lesson.slotId = change.slotId;
+        lesson.day = change.day;
+      }
+      return next;
+    }
+
+    case "lesson/merge": {
+      const lesson = next.lessons.find((l) => l.id === action.id);
+      const ownClass = next.classGroups.find(c => c.id === lesson?.classGroupId);
+      const partnerClass = next.classGroups.find(c => c.id === action.partnerClassId);
+      if (!lesson || lesson.mergedWithId || !ownClass || !partnerClass || ownClass.id === partnerClass.id || ownClass.shiftId !== partnerClass.shiftId) return state;
+      const occupied = next.lessons.find(l => l.classGroupId === partnerClass.id && l.day === lesson.day && l.slotId === lesson.slotId);
+      if (occupied?.mergedWithId) return state;
+      const partnerId = occupied?.id ?? `lesson_merged_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+      lesson.mergedWithId = partnerId;
+      const shared = { subjectId: lesson.subjectId, teacherId: lesson.teacherId, classroomId: lesson.classroomId, note: lesson.note, cancelledDates: lesson.cancelledDates, overrides: lesson.overrides, mergedWithId: lesson.id };
+      if (occupied) Object.assign(occupied, shared);
+      else next.lessons.push({ id: partnerId, classGroupId: partnerClass.id, day: lesson.day, slotId: lesson.slotId, ...shared });
+      return next;
+    }
+
+    case "lesson/unmerge": {
+      const lesson = next.lessons.find((l) => l.id === action.id);
+      if (!lesson || !lesson.mergedWithId) return state;
+      const partner = next.lessons.find(l => l.id === lesson.mergedWithId);
+      lesson.mergedWithId = null;
+      if (partner?.mergedWithId === lesson.id) partner.mergedWithId = null;
+      return next;
+    }
+
+    case "teacher/add": {
+      next.teachers.push(action.teacher);
+      return next;
+    }
+
+    case "teacher/update": {
+      const teacher = next.teachers.find((t) => t.id === action.id);
+      if (!teacher) return state;
+      Object.assign(teacher, action.patch);
+      return next;
+    }
+
+    case "teacher/remove": {
+      next.teachers = next.teachers.filter((t) => t.id !== action.id);
+      for (const lesson of next.lessons) {
+        if (lesson.teacherId === action.id) lesson.teacherId = "";
+        if (lesson.overrides) for (const item of Object.values(lesson.overrides)) if (item.teacherId === action.id) item.teacherId = "";
+      }
+      return next;
+    }
+
+    case "classroom/add": {
+      next.classrooms.push(action.classroom);
+      return next;
+    }
+
+    case "classroom/update": {
+      const classroom = next.classrooms.find((c) => c.id === action.id);
+      if (!classroom) return state;
+      Object.assign(classroom, action.patch);
+      return next;
+    }
+
+    case "classroom/remove": {
+      next.classrooms = next.classrooms.filter((c) => c.id !== action.id);
+      for (const lesson of next.lessons) {
+        if (lesson.classroomId === action.id) lesson.classroomId = "";
+        if (lesson.overrides) for (const item of Object.values(lesson.overrides)) if (item.classroomId === action.id) item.classroomId = "";
+      }
+      return next;
+    }
+
+    case "subject/add": {
+      next.subjects.push(action.subject);
+      return next;
+    }
+
+    case "subject/update": {
+      const subject = next.subjects.find((s) => s.id === action.id);
+      if (!subject) return state;
+      Object.assign(subject, action.patch);
+      return next;
+    }
+
+    case "subject/remove": {
+      next.subjects = next.subjects.filter((s) => s.id !== action.id);
+      for (const teacher of next.teachers) teacher.subjects = teacher.subjects.filter(id => id !== action.id);
+      for (const lesson of next.lessons) {
+        if (lesson.subjectId === action.id) lesson.subjectId = "";
+        if (lesson.overrides) for (const item of Object.values(lesson.overrides)) if (item.subjectId === action.id) item.subjectId = "";
+      }
+      return next;
+    }
+
+    case "classGroup/add": {
+      next.classGroups.push(action.classGroup);
+      return next;
+    }
+
+    case "classGroup/update": {
+      const classGroup = next.classGroups.find((c) => c.id === action.id);
+      if (!classGroup) return state;
+      if (action.patch.shiftId && action.patch.shiftId !== classGroup.shiftId && next.lessons.some(l => l.classGroupId === classGroup.id)) return state;
+      Object.assign(classGroup, action.patch);
+      return next;
+    }
+
+    case "classGroup/remove": {
+      next.classGroups = next.classGroups.filter((c) => c.id !== action.id);
+      next.lessons = next.lessons.filter((l) => l.classGroupId !== action.id);
+      for (const lesson of next.lessons) {
+        if (lesson.mergedWithId) {
+          const partner = next.lessons.find((l) => l.id === lesson.mergedWithId);
+          if (!partner) lesson.mergedWithId = null;
+        }
+      }
+      return next;
+    }
+
+    case "slot/add": {
+      const shiftSlots = next.slots.filter((s) => s.shiftId === action.shiftId);
+      const position =
+        shiftSlots.reduce((max, s) => Math.max(max, s.position), 0) + 1;
+      next.slots.push({
+        id: `slot_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+        shiftId: action.shiftId,
+        position,
+        start: action.start,
+        end: action.end,
+      });
+      return next;
+    }
+
+    case "slot/update": {
+      const slot = next.slots.find((s) => s.id === action.id);
+      if (!slot) return state;
+      Object.assign(slot, action.patch);
+      return next;
+    }
+
+    case "slot/remove": {
+      next.slots = next.slots.filter((s) => s.id !== action.id);
+      next.lessons = next.lessons.filter((l) => l.slotId !== action.id);
+      return next;
+    }
+
+    case "meta/update": {
+      Object.assign(next.meta, action.patch);
+      return next;
+    }
+
+    case "schoolDays/update": {
+      next.schoolDays = action.days;
+      return next;
+    }
+
+    case "ack/toggle": {
+      const index = next.acknowledged.indexOf(action.key);
+      if (index >= 0) next.acknowledged.splice(index, 1);
+      else next.acknowledged.push(action.key);
+      return next;
+    }
+
+    case "state/replace":
+      return clone(action.state);
+
+    default:
+      return state;
+  }
+}
+
+export interface History {
+  past: ScheduleState[];
+  present: ScheduleState;
+  future: ScheduleState[];
+}
+
+export function scheduleReducer(history: History, action: ScheduleAction | { type: "undo" } | { type: "redo" } | { type: "history/reset"; state: ScheduleState }): History {
+  if (action.type === "history/reset") return { past: [], present: clone(action.state), future: [] };
+  if (action.type === "undo") {
+    const previous = history.past[history.past.length - 1];
+    if (!previous) return history;
+    return {
+      past: history.past.slice(0, -1),
+      present: previous,
+      future: [history.present, ...history.future].slice(0, HISTORY_LIMIT),
+    };
+  }
+  if (action.type === "redo") {
+    const [next, ...rest] = history.future;
+    if (!next) return history;
+    return {
+      past: [...history.past, history.present].slice(-HISTORY_LIMIT),
+      present: next,
+      future: rest,
+    };
+  }
+
+  const next = applyAction(history.present, action);
+  if (next === history.present) return history;
+  return {
+    past: [...history.past, history.present].slice(-HISTORY_LIMIT),
+    present: next,
+    future: [],
+  };
+}

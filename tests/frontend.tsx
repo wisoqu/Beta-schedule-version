@@ -1,0 +1,228 @@
+import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
+
+/**
+ * DOM-проверки бета-доски: рендер, перетаскивание урока, редактор урока
+ * и отметка накладки как «не ошибка». Запускаются в jsdom — браузер не нужен.
+ */
+async function main() {
+  const dom = new JSDOM("<!doctype html><html><body><div id=\"root\"></div></body></html>", {
+    url: "http://localhost/",
+    pretendToBeVisual: true,
+  });
+  const { window } = dom;
+  const define = (key: string, value: unknown) =>
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  define("window", window);
+  define("document", window.document);
+  define("navigator", window.navigator);
+  define("localStorage", window.localStorage);
+  define("HTMLElement", window.HTMLElement);
+  define("Node", window.Node);
+  define("Element", window.Element);
+  define("Event", window.Event);
+  define("getComputedStyle", window.getComputedStyle);
+  define("requestAnimationFrame", (callback: FrameRequestCallback) =>
+    window.setTimeout(() => callback(Date.now()), 0),
+  );
+  define("cancelAnimationFrame", (id: number) => window.clearTimeout(id));
+  define("IS_REACT_ACT_ENVIRONMENT", true);
+
+  window.localStorage.clear();
+
+  // Прямоугольники ячеек задаём вручную — иначе в jsdom все элементы нулевые.
+  const rects = new WeakMap<Element, DOMRect>();
+  const makeRect = (left: number, top: number): DOMRect =>
+    ({
+      x: left,
+      y: top,
+      left,
+      top,
+      right: left + 100,
+      bottom: top + 80,
+      width: 100,
+      height: 80,
+      toJSON: () => ({}),
+    }) as DOMRect;
+  window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    return rects.get(this) ?? makeRect(-1000, -1000);
+  };
+
+  const React = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { act } = await import("react");
+  const { default: App } = await import("../src/App.tsx");
+  const { UIProvider } = await import("../src/store/ui.tsx");
+  const { ScheduleStoreProvider } = await import("../src/store/scheduleStore.tsx");
+
+  let passed = 0;
+  const step = async (name: string, fn: () => Promise<void> | void) => {
+    await fn();
+    passed += 1;
+    console.log(`  [PASS] ${name}`);
+  };
+
+  const container = document.getElementById("root");
+  assert.ok(container);
+
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(
+      React.createElement(
+        UIProvider,
+        null,
+        React.createElement(ScheduleStoreProvider, null, React.createElement(App, null)),
+      ),
+    );
+  });
+
+  const text = () => document.body.textContent ?? "";
+
+  function pointerEvent(type: string, props: Record<string, unknown>): Event {
+    const event = new window.Event(type, { bubbles: true, cancelable: true });
+    Object.assign(event, props);
+    return event;
+  }
+
+  await step("доска отрисована: видны классы и уроки", () => {
+    assert.ok(text().includes("5А"), "нет заголовка класса 5А");
+    assert.ok(text().includes("Математика"), "нет названия предмета");
+    const cells = document.querySelectorAll("[data-board-cell]");
+    assert.ok(cells.length > 20, `ожидалось много ячеек, получено ${cells.length}`);
+  });
+
+  await step("панель накладок показывает найденные конфликты", async () => {
+    const toggle = document.querySelector('button[title="Накладки"]');
+    assert.ok(toggle);
+    await act(async () => { toggle.dispatchEvent(new window.MouseEvent("click", { bubbles: true })); });
+    assert.ok(text().includes("Накладки"), "нет панели накладок");
+    assert.ok(text().includes("Педагог в двух уроках одновременно"), "нет накладки по педагогу");
+    assert.ok(text().includes("Кабинет занят дважды"), "нет накладки по кабинету");
+  });
+
+  await step("короткий клик по уроку открывает редактор", async () => {
+    const card = document.querySelector(".lesson-card");
+    assert.ok(card);
+    await act(async () => {
+      card.dispatchEvent(
+        pointerEvent("pointerdown", { pointerId: 1, clientX: 10, clientY: 10, button: 0, pointerType: "mouse" }),
+      );
+      window.dispatchEvent(pointerEvent("pointerup", { pointerId: 1, clientX: 10, clientY: 10 }));
+    });
+    assert.ok(text().includes("Предмет"), "редактор урока не открылся");
+    assert.ok(text().includes("Кабинет"), "в редакторе нет выбора кабинета");
+    const close = document.querySelector('[aria-label="Закрыть"]');
+    await act(async () => {
+      close?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+  });
+
+  await step("урок можно отменить на дату и восстановить", async () => {
+    const openFirst = async () => {
+      const card = document.querySelector(".lesson-card"); assert.ok(card);
+      await act(async () => {
+        card.dispatchEvent(pointerEvent("pointerdown", {pointerId: 5, clientX: 10, clientY: 10, button: 0, pointerType: "mouse"}));
+        window.dispatchEvent(pointerEvent("pointerup", {pointerId: 5, clientX: 10, clientY: 10}));
+      });
+    };
+    await openFirst();
+    const cancel = Array.from(document.querySelectorAll("button")).find(b => b.textContent?.includes("Отменить урок на эту дату"));
+    assert.ok(cancel);
+    await act(async () => { cancel.dispatchEvent(new window.MouseEvent("click", {bubbles:true})); });
+    assert.ok(text().includes("Отменено"));
+    await openFirst();
+    const restore = Array.from(document.querySelectorAll("button")).find(b => b.textContent?.includes("Восстановить урок"));
+    assert.ok(restore);
+    await act(async () => { restore.dispatchEvent(new window.MouseEvent("click", {bubbles:true})); });
+    assert.ok(!text().includes("Отменено"));
+  });
+
+  await step("перетаскивание урока меняет его место на доске", async () => {
+    const cells = Array.from(document.querySelectorAll("[data-board-cell]")) as HTMLElement[];
+    const sourceCell = cells.find((cell) => cell.querySelector(".lesson-card"));
+    assert.ok(sourceCell, "не найдено ячейка с уроком");
+    const sourceClass = sourceCell.dataset.classId;
+    const sourceSlot = sourceCell.dataset.slotId;
+
+    const targetCell = cells.find(
+      (cell) =>
+        cell.dataset.classId === sourceClass &&
+        cell.dataset.slotId !== sourceSlot &&
+        !cell.querySelector(".lesson-card"),
+    );
+    assert.ok(targetCell, "не найдено свободная ячейка в той же колонке");
+    const targetSlot = targetCell.dataset.slotId;
+
+    rects.set(sourceCell, makeRect(500, 500));
+    rects.set(targetCell, makeRect(0, 0));
+
+    const card = sourceCell.querySelector(".lesson-card");
+    assert.ok(card);
+
+    await act(async () => {
+      card.dispatchEvent(
+        pointerEvent("pointerdown", { pointerId: 7, clientX: 20, clientY: 20, button: 0, pointerType: "mouse" }),
+      );
+      window.dispatchEvent(
+        pointerEvent("pointermove", { pointerId: 7, clientX: 40, clientY: 40 }),
+      );
+      window.dispatchEvent(
+        pointerEvent("pointerup", { pointerId: 7, clientX: 40, clientY: 40 }),
+      );
+    });
+
+    const moved = Array.from(document.querySelectorAll("[data-board-cell]")).find(
+      (cell) =>
+        cell.dataset.classId === sourceClass &&
+        cell.dataset.slotId === targetSlot &&
+        cell.querySelector(".lesson-card"),
+    );
+    assert.ok(moved, "урок не переместился в целевую ячейку");
+  });
+
+  await step("перенос сохраняется в localStorage", async () => {
+    const raw = window.localStorage.getItem("school-schedule-beta:v1");
+    assert.ok(raw, "состояние не сохранено");
+    const parsed = JSON.parse(raw) as { lessons: Array<{ classGroupId: string; slotId: string }> };
+    assert.ok(parsed.lessons.length > 0);
+  });
+
+  await step("отметка «это не ошибка» убирает накладку из активных", async () => {
+    const countAcknowledgeButtons = () =>
+      Array.from(document.querySelectorAll("button")).filter((b) =>
+        (b.textContent ?? "").includes("Это не ошибка"),
+      ).length;
+    const before = countAcknowledgeButtons();
+    assert.ok(before > 0, "нет кнопки «Это не ошибка»");
+    const button = Array.from(document.querySelectorAll("button")).find((b) =>
+      (b.textContent ?? "").includes("Это не ошибка"),
+    );
+    assert.ok(button);
+    await act(async () => {
+      button.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+    assert.equal(countAcknowledgeButtons(), before - 1, "накладка осталась в активных");
+    assert.ok(text().includes("Отмечено как «не ошибка»"), "нет раздела отмеченных");
+    assert.ok(text().includes("Вернуть в накладки"), "нет кнопки возврата в накладки");
+  });
+
+  await step("отмена возвращает последнее изменение", async () => {
+    const undo = Array.from(document.querySelectorAll("button")).find(
+      (b) => b.getAttribute("title") === "Отменить",
+    );
+    assert.ok(undo);
+    await act(async () => {
+      undo.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+    assert.ok(!text().includes("Вернуть в накладки"), "отметка не вернулась в накладки");
+  });
+
+  await act(async () => root.unmount());
+  window.close();
+  console.log(`\nВсего DOM-проверок пройдено: ${passed}\n`);
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

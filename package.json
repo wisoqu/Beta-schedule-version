@@ -1,0 +1,39 @@
+{
+  "name": "beta-schedule-version",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Бета-версия электронной доски расписания школы (прототип)",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "node server/index.mjs preview",
+    "lint": "tsc --noEmit",
+    "test": "tsx tests/verify.ts && tsx tests/frontend.tsx && node tests/server.mjs && tsx tests/fullstack.tsx",
+    "check": "npm run lint && npm test && npm run build",
+    "start": "node server/index.mjs"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "lucide-react": "^0.546.0",
+    "react": "^19.0.1",
+    "react-dom": "^19.0.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.14",
+    "@types/express": "^5.0.6",
+    "@types/jsdom": "^30.0.0",
+    "@types/node": "^22.14.0",
+    "@types/react": "^19.3.2",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.0.4",
+    "jsdom": "^26.1.0",
+    "tailwindcss": "^4.1.14",
+    "tsx": "^4.23.15",
+    "typescript": "~5.8.2",
+    "vite": "^6.2.3"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}
