@@ -6,7 +6,14 @@
 #
 set -Eeuo pipefail
 
-PROJECT_DIR="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
+DEFAULT_DIR="/opt/beta-schedule"
+if [ $# -ge 1 ] && [ -n "${1:-}" ]; then
+  PROJECT_DIR="$1"
+elif [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "$(dirname "${BASH_SOURCE[0]}")/docker-compose.yml" ]; then
+  PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+else
+  PROJECT_DIR="$DEFAULT_DIR"
+fi
 BACKUP_FILE="${BACKUP_FILE:-$HOME/schedule-backup-update-$(date +%Y-%m-%d_%H%M%S).tgz}"
 
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }

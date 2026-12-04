@@ -219,7 +219,6 @@ async function main() {
 
   await step("можно создать урок сразу как совмещёнку для двух классов", async () => {
     const emptyCells = Array.from(document.querySelectorAll("[data-board-cell]")) as HTMLElement[];
-    // Добавим 6-й урок или найдём свободную ячейку у 6А (в демо 6А на 6-м слоте свободен)
     const freeCell = emptyCells.find(
       (cell) => !cell.querySelector(".lesson-card") && cell.querySelector("button"),
     );
@@ -234,6 +233,32 @@ async function main() {
     await act(async () => {
       close?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
     });
+  });
+
+  await step("три главных раздела (Шаблоны, Расписание, Редактирование) переключаются", async () => {
+    const findNavBtn = (label: string) =>
+      Array.from(document.querySelectorAll("nav button")).find((b) =>
+        (b.textContent ?? "").includes(label),
+      );
+    const tplBtn = findNavBtn("Шаблоны");
+    const editBtn = findNavBtn("Редактирование");
+    const schedBtn = findNavBtn("Расписание");
+    assert.ok(tplBtn && editBtn && schedBtn, "нет кнопок трёх центральных разделов");
+
+    await act(async () => {
+      tplBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+    assert.ok(text().includes("Шаблоны дней недели и звонков"), "не открылся раздел Шаблоны");
+
+    await act(async () => {
+      editBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+    assert.ok(text().includes("Образовательная организация"), "не открылся раздел Редактирование");
+
+    await act(async () => {
+      schedBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+    assert.ok(document.querySelectorAll("[data-board-cell]").length > 20, "не вернулся раздел Расписание");
   });
 
   await act(async () => root.unmount());

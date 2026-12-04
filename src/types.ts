@@ -26,23 +26,35 @@ export interface LessonSlot {
   start: string;
   /** Конец в формате HH:MM. */
   end: string;
+  /** Необязательная подпись режима дня (например, «Классный час»). */
+  label?: string;
 }
 
-/** Учебный класс (5А, 7Б …). */
+/** Шаблон звонков и сетки времени (базовый день, сокращённый день, понедельник и т.д.). */
+export interface BellTemplate {
+  id: string;
+  name: string;
+  description?: string;
+  slots: LessonSlot[];
+}
+
+/** Учебный класс (5А, 7Б … — среднее и старшее звено, без начальной школы). */
 export interface ClassGroup {
   id: string;
   name: string;
   /** Смена, в которой класс учится. */
   shiftId: string;
   order: number;
+  description?: string;
 }
 
 export interface Teacher {
   id: string;
   fullName: string;
-  /** Предмет, который ведёт педагог (для подсказок и фильтров). */
+  /** Предметы, которые ведёт педагог (для подсказок и фильтров). */
   subjects: string[];
   position?: string;
+  description?: string;
 }
 
 export interface Classroom {
@@ -52,19 +64,19 @@ export interface Classroom {
   capacity?: number;
   floor?: string;
   role?: string;
+  description?: string;
 }
 
 export interface Subject {
   id: string;
   name: string;
-  /** Короткая подпись для карточки урока. */
+  /** Короткая подпись для компактной карточки урока. */
   shortName: string;
 }
 
 /**
  * Один урок в одной ячейке доски: класс + день + слот.
- * Совмещёнка реализована как пара уроков, связанных полем mergedWithId:
- * обе записи лежат в соседних колонках одного класса-участника.
+ * Совмещёнка реализована как пара уроков, связанных полем mergedWithId.
  */
 export interface Lesson {
   id: string;
@@ -87,9 +99,14 @@ export interface ScheduleState {
     schoolName: string;
     academicYear: string;
     timezone?: string;
+    description?: string;
   };
   shifts: Shift[];
   slots: LessonSlot[];
+  /** Шаблоны звонков (стандартный день, сокращённый день и т.д.). */
+  templates?: BellTemplate[];
+  /** Привязка дня недели ("0".."5") к шаблону звонков (если отличается от базового). */
+  dayTemplates?: Record<string, string>;
   classGroups: ClassGroup[];
   teachers: Teacher[];
   classrooms: Classroom[];
@@ -97,7 +114,7 @@ export interface ScheduleState {
   lessons: Lesson[];
   /** Ключи конфликтов, отмеченных завучем как «это не ошибка». */
   acknowledged: string[];
-  /** Дни недели, включённые в расписание (обычно 5 — Пн–Пт). */
+  /** Дни недели, включённые в расписание (5 — Пн–Пт или 6 — Пн–Сб). */
   schoolDays: number;
 }
 
@@ -114,7 +131,7 @@ export interface Conflict {
   start: string;
   end: string;
   lessonIds: string[];
-  /** Короткий заголовок: «Педагог занят в двух уроках». */
+  /** Короткий заголовок: «Педагог в двух уроках одновременно». */
   title: string;
   /** Подробности с именами. */
   detail: string;

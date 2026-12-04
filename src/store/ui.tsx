@@ -44,9 +44,7 @@ export const UIProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const [theme, setThemeState] = useState<Theme>(() =>
     readStorage("preferred_theme") === "dark" ? "dark" : "light",
   );
-  const [lang, setLangState] = useState<Language>(() =>
-    readStorage("preferred_lang") === "en" ? "en" : "ru",
-  );
+  const lang: Language = "ru";
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   useEffect(() => {
@@ -57,9 +55,9 @@ export const UIProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   }, [theme]);
 
   useEffect(() => {
-    writeStorage("preferred_lang", lang);
-    document.documentElement.lang = lang;
-  }, [lang]);
+    writeStorage("preferred_lang", "ru");
+    document.documentElement.lang = "ru";
+  }, []);
 
   const pushToast = useCallback((message: string, tone: Toast["tone"] = "info") => {
     toastCounter += 1;
@@ -79,9 +77,11 @@ export const UIProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       theme,
       setTheme: setThemeState,
       lang,
-      setLang: setLangState,
+      setLang: () => {
+        /* Интерфейс зафиксирован на русском языке */
+      },
       t: (key: StringKey, params?: Record<string, string | number>) => {
-        const template = dictionaries[lang][key] ?? key;
+        const template = dictionaries.ru[key] ?? key;
         if (!params) return template;
         return template.replace(/\{(\w+)\}/g, (match, name: string) =>
           name in params ? String(params[name]) : match,
@@ -91,7 +91,7 @@ export const UIProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       pushToast,
       dismissToast,
     }),
-    [theme, lang, toasts, pushToast, dismissToast],
+    [theme, toasts, pushToast, dismissToast],
   );
 
   return <UIContext.Provider value={value}>{children}</UIContext.Provider>;
@@ -99,6 +99,8 @@ export const UIProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
 export function useUI(): UIContextValue {
   const context = useContext(UIContext);
-  if (!context) throw new Error("useUI must be used inside UIProvider");
+  if (!context) {
+    throw new Error("useUI must be used inside UIProvider");
+  }
   return context;
 }

@@ -51,9 +51,22 @@ db.exec(`
   );
 `);
 
-if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'role')) {
+const userCols = new Set(db.prepare('PRAGMA table_info(users)').all().map((c) => c.name));
+if (!userCols.has('role')) {
   db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'editor'");
   db.exec("UPDATE users SET role='admin' WHERE id=(SELECT MIN(id) FROM users)");
+}
+if (!userCols.has('display_name')) {
+  db.exec("ALTER TABLE users ADD COLUMN display_name TEXT NOT NULL DEFAULT ''");
+}
+if (!userCols.has('position')) {
+  db.exec("ALTER TABLE users ADD COLUMN position TEXT NOT NULL DEFAULT ''");
+}
+if (!userCols.has('bio')) {
+  db.exec("ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT ''");
+}
+if (!userCols.has('avatar')) {
+  db.exec("ALTER TABLE users ADD COLUMN avatar TEXT NOT NULL DEFAULT ''");
 }
 
 function resolveTrustProxy() {
@@ -174,7 +187,7 @@ if (process.argv[2] === 'add-user') {
       res.json({
         status: check?.ok === 1 ? 'healthy' : 'degraded',
         schedule_version: row?.version ?? 0,
-        schema_version: 2,
+        schema_version: 3,
       });
     } catch (e) {
       res.status(503).json({ status: 'unhealthy', error: String(e?.message || e) });
@@ -264,7 +277,15 @@ if (process.argv[2] === 'add-user') {
       'Set-Cookie',
       `session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${secure ? '; Secure' : ''}`,
     );
-    res.json({ login: user.login, role: user.role, token });
+    res.json({
+      login: user.login,
+      role: user.role,
+      displayName: user.display_name || '',
+      position: user.position || '',
+      bio: user.bio || '',
+      avatar: user.avatar || '',
+      token,
+    });
   });
 
   app.use('/api', (req, res, next) => {
@@ -279,22 +300,91 @@ if (process.argv[2] === 'add-user') {
       token &&
       db
         .prepare(
-          'SELECT users.login, users.role, users.id FROM sessions JOIN users ON users.id=sessions.user_id WHERE token_hash=? AND expires>?',
+          'SELECT users.login, users.role, users.id, users.display_name, users.position, users.bio, users.avatar FROM sessions JOIN users ON users.id=sessions.user_id WHERE token_hash=? AND expires>?',
         )
         .get(digest(token), Date.now());
     if (!user) return res.status(401).json({ error: 'Необходим вход' });
     req.login = user.login;
     req.role = user.role;
     req.userId = user.id;
+    req.userProfile = {
+      login: user.login,
+      role: user.role,
+      displayName: user.display_name || '',
+      position: user.position || '',
+      bio: user.bio || '',
+      avatar: user.avatar || '',
+    };
     req.token = token;
     next();
   });
 
-  app.get('/api/session', (req, res) => res.json({ login: req.login, role: req.role }));
+  app.get('/api/session', (req, res) => res.json(req.userProfile));
+
+  app.get('/api/profile', (req, res) => res.json(req.userProfile));
+
+  app.put('/api/profile', (req, res) => {
+    const { displayName, position, bio, avatar, newLogin, currentPassword } = req.body || {};
+    if (
+      (displayName !== undefined && (typeof displayName !== 'string' || displayName.length > 150)) ||
+      (position !== undefined && (typeof position !== 'string' || position.length > 150)) ||
+      (bio !== undefined && (typeof bio !== 'string' || bio.length > 600)) ||
+      (avatar !== undefined &&
+        (typeof avatar !== 'string' ||
+          avatar.length > 350000 ||
+          (avatar !== '' && !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(avatar))))
+    ) {
+      return res.status(400).json({ error: 'Некорректные данные профиля.' });
+    }
+
+    const u = db.prepare('SELECT * FROM users WHERE id=?').get(req.userId);
+    if (!u) return res.sendStatus(404);
+
+    let updatedLogin = u.login;
+    if (typeof newLogin === 'string' && newLogin.trim() && newLogin.trim() !== u.login) {
+      const cleanLogin = newLogin.trim();
+      if (cleanLogin.length < 3 || cleanLogin.length > 150) {
+        return res.status(400).json({ error: 'Логин должен содержать от 3 до 150 символов.' });
+      }
+      const pwd = String(currentPassword || '');
+      if (
+        !pwd ||
+        pwd.length > 1024 ||
+        !timingSafeEqual(Buffer.from(passwordHash(pwd, u.salt), 'hex'), Buffer.from(u.hash, 'hex'))
+      ) {
+        return res.status(400).json({ error: 'Для смены логина укажите верный текущий пароль.' });
+      }
+      const conflict = db.prepare('SELECT id FROM users WHERE login=? AND id<>?').get(cleanLogin, req.userId);
+      if (conflict) {
+        return res.status(400).json({ error: 'Такой логин уже занят.' });
+      }
+      updatedLogin = cleanLogin;
+    }
+
+    const nextDisplay = displayName !== undefined ? displayName.trim() : u.display_name || '';
+    const nextPosition = position !== undefined ? position.trim() : u.position || '';
+    const nextBio = bio !== undefined ? bio.trim() : u.bio || '';
+    const nextAvatar = avatar !== undefined ? avatar : u.avatar || '';
+
+    db.prepare(
+      'UPDATE users SET login=?, display_name=?, position=?, bio=?, avatar=? WHERE id=?',
+    ).run(updatedLogin, nextDisplay, nextPosition, nextBio, nextAvatar, req.userId);
+
+    res.json({
+      login: updatedLogin,
+      role: u.role,
+      displayName: nextDisplay,
+      position: nextPosition,
+      bio: nextBio,
+      avatar: nextAvatar,
+    });
+  });
 
   app.get('/api/users', (req, res) => {
     if (req.role !== 'admin') return res.sendStatus(403);
-    res.json(db.prepare('SELECT id,login,role FROM users ORDER BY login').all());
+    res.json(
+      db.prepare('SELECT id,login,role,display_name AS displayName,position FROM users ORDER BY login').all(),
+    );
   });
 
   app.post('/api/users', (req, res) => {
@@ -483,8 +573,11 @@ if (process.argv[2] === 'add-user') {
           messages.push('Изменены настройки организации или времени уроков');
         }
         const insert = db.prepare('INSERT INTO events(created,actor,message) VALUES(?,?,?)');
+        const actorName = req.userProfile?.displayName
+          ? `${req.userProfile.displayName} (${req.login})`
+          : req.login;
         for (const message of messages.slice(0, 100)) {
-          insert.run(new Date().toISOString(), req.login, message);
+          insert.run(new Date().toISOString(), actorName, message);
         }
       }
       db.exec('COMMIT');

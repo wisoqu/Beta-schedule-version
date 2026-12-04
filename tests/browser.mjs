@@ -22,20 +22,21 @@ try {
  await page.goto(url); await page.getByLabel('Логин').fill('test');await page.getByLabel('Пароль').fill('test-password-123');await page.getByRole('button',{name:'Войти',exact:true}).click();
  await page.getByText('Начнём с классов').waitFor();ok('Вход и пустое рабочее пространство');
  await page.getByRole('button',{name:'Учётная запись'}).click();let account=page.getByRole('dialog');
+ await account.getByRole('button',{name:/Сотрудники/}).click();
  await account.getByLabel('Логин сотрудника').fill('teacher');await account.getByLabel('Пароль сотрудника').fill('teacher-password-123');await account.getByRole('button',{name:'Добавить сотрудника'}).click();await account.getByText('Пользователь добавлен.').waitFor();await account.getByRole('button',{name:'Закрыть'}).click();ok('Администратор создаёт личную учётную запись');
 
  await page.getByRole('button',{name:'Открыть справочники'}).click();
  const dialog=page.getByRole('dialog');
- await dialog.getByPlaceholder('Название класса').fill('5А');await dialog.getByPlaceholder('Название класса').press('Enter');
- await dialog.getByPlaceholder('Название класса').fill('5Б');await dialog.getByPlaceholder('Название класса').press('Enter');
+ await dialog.getByPlaceholder(/Название класса/).fill('5А');await dialog.getByPlaceholder(/Название класса/).press('Enter');
+ await dialog.getByPlaceholder(/Название класса/).fill('5Б');await dialog.getByPlaceholder(/Название класса/).press('Enter');
  await dialog.getByRole('button',{name:/Педагоги/}).click();
- const teacherInput=dialog.getByPlaceholder('ФИО педагогов через запятую');await teacherInput.fill('Иванова Анна Петровна, Петров Сергей Иванович');await teacherInput.press('Enter');
+ const teacherInput=dialog.getByPlaceholder(/ФИО педагогов через запятую/);await teacherInput.fill('Иванова Анна Петровна, Петров Сергей Иванович');await teacherInput.press('Enter');
  await dialog.getByRole('button',{name:'Переименовать: Иванова Анна Петровна'}).click();
  await dialog.getByLabel('Должность').fill('Учитель математики');
  await dialog.getByRole('button',{name:'Сохранить',exact:true}).click();
  await dialog.getByRole('button',{name:/Кабинеты/}).click();
  await dialog.getByLabel('Поиск в списке').fill('209А');
- await dialog.getByRole('button',{name:'Переименовать: 209А'}).click();
+ await dialog.getByRole('button',{name:/Переименовать:.*209А/}).click();
  await dialog.getByLabel('Назначение кабинета').fill('Математика');
  await dialog.getByRole('button',{name:'Сохранить',exact:true}).click();
  await dialog.getByRole('button',{name:'Закрыть'}).click();

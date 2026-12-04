@@ -1,8 +1,10 @@
 import { dateForDay } from "./lib/dates.ts";
 import { isCancelled, lessonOnDate } from "./lib/occurrence.ts";
+import { activeTemplateForDay } from "./lib/templates.ts";
 import React, { useCallback, useMemo, useState } from "react";
-import { TopBar, type ViewMode } from "./components/TopBar.tsx";
+import { TopBar, type ViewMode, type WorkspaceSection } from "./components/TopBar.tsx";
 import { ScheduleBoard } from "./components/ScheduleBoard.tsx";
+import { TemplatesView } from "./components/TemplatesView.tsx";
 import { ConflictPanel } from "./components/ConflictPanel.tsx";
 import { LessonEditor, type EditorTarget } from "./components/LessonEditor.tsx";
 import { DictionariesModal } from "./components/DictionariesModal.tsx";
@@ -24,6 +26,7 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
   const { state, dispatch } = useScheduleStore();
   const { t, pushToast } = useUI();
 
+  const [section, setSection] = useState<WorkspaceSection>("schedule");
   const [view, setView] = useState<ViewMode>("board");
   const [day, setDay] = useState(0);
   const [weekOffset, setWeekOffset] = useState(0);
@@ -43,9 +46,12 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
     : (state.shifts[0]?.id ?? "");
 
   const conflicts = useMemo(() => {
-    const lessons = state.lessons.filter(l => l.day < state.schoolDays && !isCancelled(l, dateForDay(l.day, weekOffset))).map(l => lessonOnDate(l, dateForDay(l.day, weekOffset)));
+    const lessons = state.lessons
+      .filter((l) => l.day < state.schoolDays && !isCancelled(l, dateForDay(l.day, weekOffset)))
+      .map((l) => lessonOnDate(l, dateForDay(l.day, weekOffset)));
     return detectConflicts(buildContext({ ...state, lessons }));
   }, [state, weekOffset]);
+
   const { active, acknowledged } = useMemo(
     () => partitionConflicts(conflicts, state.acknowledged),
     [conflicts, state.acknowledged],
@@ -63,8 +69,9 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
         );
         return;
       }
+      const isSwap = plan.changes.length > (state.lessons.find((l) => l.id === lessonId)?.mergedWithId ? 2 : 1);
       dispatch({ type: "lesson/apply", changes: plan.changes });
-      pushToast(t("toast.moved"), "success");
+      pushToast(isSwap ? t("toast.swapped") : t("toast.moved"), "success");
     },
     [state, day, dispatch, pushToast, t],
   );
@@ -75,6 +82,8 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
       if (!lesson) return;
       const classGroup = state.classGroups.find((c) => c.id === lesson.classGroupId);
       if (classGroup) setShiftId(classGroup.shiftId);
+      setSection("schedule");
+      setView("board");
       setDay(conflict.day);
       setFlashCellKey(`${conflict.day}|${conflict.slotId}|${lesson.classGroupId}`);
       window.setTimeout(() => setFlashCellKey(null), 3200);
@@ -85,11 +94,14 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
   const handlePrint = useCallback(() => window.print(), []);
 
   const days = Math.max(5, Math.min(6, state.schoolDays));
+  const dayTpl = activeTemplateForDay(state, day);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-zinc-100 dark:bg-zinc-950">
       <TopBar
         state={state}
+        section={section}
+        onSectionChange={setSection}
         view={view}
         onViewChange={setView}
         day={day}
@@ -109,13 +121,70 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
         onPrint={handlePrint}
       />
 
-      <div className="screen-only flex flex-wrap items-center gap-2 px-4 py-2 text-sm text-zinc-600">
-        <div className="flex items-center gap-1 rounded-lg bg-white p-1 dark:bg-zinc-800"><button type="button" aria-label="Предыдущая неделя" onClick={()=>setWeekOffset(v=>v-1)} className="rounded px-2 py-1 hover:bg-zinc-100 dark:hover:bg-zinc-700">‹</button><span className="font-semibold text-zinc-800 dark:text-zinc-100">{dateForDay(0,weekOffset).split("-").reverse().join(".")} — {dateForDay(6,weekOffset).split("-").reverse().join(".")}</span><button type="button" aria-label="Следующая неделя" onClick={()=>setWeekOffset(v=>v+1)} className="rounded px-2 py-1 hover:bg-zinc-100 dark:hover:bg-zinc-700">›</button>{weekOffset!==0 && <button type="button" onClick={()=>setWeekOffset(0)} className="ml-1 rounded px-2 py-1 text-sky-700">Сегодня</button>}</div>
-        <span className="hidden md:inline">Нажмите «+ Добавить» для нового урока или на существующий урок для изменения.</span>
-      </div>
+      {section === "schedule" ? (
+        <div className="screen-only flex flex-wrap items-center gap-2 border-b border-zinc-200/70 bg-zinc-50/90 px-3 py-1.5 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-400">
+          <div className="flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-1 py-0.5 dark:border-zinc-700 dark:bg-zinc-800">
+            <button
+              type="button"
+              aria-label="Предыдущая неделя"
+              onClick={() => setWeekOffset((v) => v - 1)}
+              className="rounded px-1.5 py-0.5 font-bold hover:bg-zinc-100 dark:hover:bg-zinc-700"
+            >
+              ‹
+            </button>
+            <span className="font-mono font-semibold text-zinc-800 dark:text-zinc-100">
+              {dateForDay(0, weekOffset).split("-").reverse().join(".")} —{" "}
+              {dateForDay(6, weekOffset).split("-").reverse().join(".")}
+            </span>
+            <button
+              type="button"
+              aria-label="Следующая неделя"
+              onClick={() => setWeekOffset((v) => v + 1)}
+              className="rounded px-1.5 py-0.5 font-bold hover:bg-zinc-100 dark:hover:bg-zinc-700"
+            >
+              ›
+            </button>
+            {weekOffset !== 0 ? (
+              <button
+                type="button"
+                onClick={() => setWeekOffset(0)}
+                className="ml-1 rounded px-1.5 py-0.5 font-semibold text-sky-700 hover:bg-sky-50 dark:text-sky-400"
+              >
+                Сегодня
+              </button>
+            ) : null}
+          </div>
+
+          {dayTpl ? (
+            <button
+              type="button"
+              onClick={() => setSection("templates")}
+              className="rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800 hover:bg-sky-100 dark:bg-sky-950/60 dark:text-sky-300"
+              title="Настроить шаблон звонков этого дня"
+            >
+              Звонки дня: {dayTpl.name}
+            </button>
+          ) : null}
+
+          <span className="hidden lg:inline">
+            Клик по карточке — редактировать · Перетаскивание — перенос или обмен местами · «Печать» — готовая таблица A4
+          </span>
+        </div>
+      ) : null}
+
       <main className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
-          {view === "board" ? (
+          {section === "templates" ? (
+            <TemplatesView
+              onGoToSchedule={(targetDay) => {
+                if (typeof targetDay === "number") setDay(targetDay);
+                setSection("schedule");
+                setView("board");
+              }}
+            />
+          ) : section === "editing" ? (
+            <DictionariesModal inline initialShiftId={activeShiftId} />
+          ) : view === "board" ? (
             <ScheduleBoard
               state={state}
               day={day}
@@ -133,12 +202,17 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
               onMoveLesson={handleMoveLesson}
             />
           ) : (
-            <ClassWeekModal state={state} weekOffset={weekOffset} onClose={() => setView("board")} inline />
+            <ClassWeekModal
+              state={state}
+              weekOffset={weekOffset}
+              onClose={() => setView("board")}
+              inline
+            />
           )}
         </div>
 
-        {conflictsOpen ? (
-          <div className="screen-only max-h-[45vh] w-full shrink-0 border-t border-zinc-200 lg:max-h-none lg:w-[340px] lg:border-l lg:border-t-0 dark:border-zinc-800">
+        {section === "schedule" && conflictsOpen ? (
+          <div className="screen-only max-h-[45vh] w-full shrink-0 border-t border-zinc-200 lg:max-h-none lg:w-[330px] lg:border-l lg:border-t-0 dark:border-zinc-800">
             <ConflictPanel
               state={state}
               active={active}
@@ -162,7 +236,10 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
       ) : null}
 
       {showDictionaries ? (
-        <DictionariesModal initialShiftId={activeShiftId} onClose={() => setShowDictionaries(false)} />
+        <DictionariesModal
+          initialShiftId={activeShiftId}
+          onClose={() => setShowDictionaries(false)}
+        />
       ) : null}
 
       {showSettings ? <BoardSettingsModal onClose={() => setShowSettings(false)} /> : null}
@@ -178,10 +255,16 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
 
       <ToastList />
 
-      {/* Печатная версия: вся неделя выбранной смены */}
+      {/* Печатная версия: вся неделя выбранной смены в альбомной ориентации A4 */}
       <div className="print-only">
         {Array.from({ length: days }).map((_, index) => (
-          <PrintBoard key={index} state={state} day={index} weekOffset={weekOffset} shiftId={activeShiftId} />
+          <PrintBoard
+            key={index}
+            state={state}
+            day={index}
+            weekOffset={weekOffset}
+            shiftId={activeShiftId}
+          />
         ))}
       </div>
     </div>
