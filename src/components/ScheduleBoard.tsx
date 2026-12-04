@@ -1,8 +1,10 @@
 import { lessonOnDate, isCancelled } from "../lib/occurrence.ts";
 import { dateForDay } from "../lib/dates.ts";
 import React, { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeftRight, Ban, MoveRight } from "lucide-react";
 import type { Conflict, Lesson, ScheduleState } from "../types.ts";
-import { classesOfShift } from "../lib/moves.ts";
+import { classesOfShift, planMove } from "../lib/moves.ts";
+import { effectiveSlotsForDay } from "../lib/templates.ts";
 import { LessonCard } from "./LessonCard.tsx";
 import { useUI } from "../store/ui.tsx";
 import { useScheduleStore } from "../store/scheduleStore.tsx";
@@ -32,6 +34,8 @@ interface DragCell {
 
 interface DragInfo {
   lessonId: string;
+  originClassId: string;
+  originSlotId: string;
   pointerId: number;
   startX: number;
   startY: number;
@@ -43,7 +47,7 @@ interface DragInfo {
   targetSlotId: string | null;
 }
 
-const DRAG_THRESHOLD = 6;
+const DRAG_THRESHOLD = 5;
 
 export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
   state,
@@ -67,21 +71,20 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
   const [ghostLessonId, setGhostLessonId] = useState<string | null>(null);
   const [hover, setHover] = useState<{ classGroupId: string; slotId: string } | null>(null);
 
-  // Актуальные обработчики — чтобы не переподписывать слушатели окна.
   const handlersRef = useRef({ onOpenLesson, onMoveLesson });
   handlersRef.current = { onOpenLesson, onMoveLesson };
 
   const classes = useMemo(() => classesOfShift(state, shiftId), [state, shiftId]);
   const slots = useMemo(
     () =>
-      state.slots
+      effectiveSlotsForDay(state, day)
         .filter((slot) => slot.shiftId === shiftId)
         .sort((a, b) => a.position - b.position),
-    [state.slots, shiftId],
+    [state, day, shiftId],
   );
 
   const subjectById = useMemo(() => new Map(state.subjects.map((s) => [s.id, s])), [state.subjects]);
-  const teacherById = useMemo(() => new Map(state.teachers.map((t) => [t.id, t])), [state.teachers]);
+  const teacherById = useMemo(() => new Map(state.teachers.map((x) => [x.id, x])), [state.teachers]);
   const classroomById = useMemo(
     () => new Map(state.classrooms.map((c) => [c.id, c])),
     [state.classrooms],
@@ -135,6 +138,7 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
 
   const finishDrag = useCallback(() => {
     dragRef.current = null;
+    document.body.style.cursor = "";
     setGhostLessonId(null);
     setHover(null);
   }, []);
@@ -145,12 +149,7 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
       if (!info) return null;
       for (const cell of info.cells) {
         const rect = cell.element.getBoundingClientRect();
-        if (
-          x >= rect.left &&
-          x <= rect.right &&
-          y >= rect.top &&
-          y <= rect.bottom
-        ) {
+        if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
           return cell;
         }
       }
@@ -167,6 +166,7 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
         const distance = Math.hypot(info.x - info.startX, info.y - info.startY);
         if (distance < DRAG_THRESHOLD) return;
         info.active = true;
+        document.body.style.cursor = "grabbing";
         setGhostLessonId(info.lessonId);
       }
 
@@ -175,10 +175,12 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
       const container = scrollRef.current;
       if (container) {
         const bounds = container.getBoundingClientRect();
-        if (info.x < bounds.left + 70) container.scrollLeft -= 14;
-        else if (info.x > bounds.right - 70) container.scrollLeft += 14;
-        if (info.y < bounds.top + 60) container.scrollTop -= 12;
-        else if (info.y > bounds.bottom - 60) container.scrollTop += 12;
+        if (bounds.width > 0 && bounds.height > 0) {
+          if (info.x < bounds.left + 64) container.scrollLeft -= 14;
+          else if (info.x > bounds.right - 64) container.scrollLeft += 14;
+          if (info.y < bounds.top + 56) container.scrollTop -= 12;
+          else if (info.y > bounds.bottom - 56) container.scrollTop += 12;
+        }
       }
 
       const hit = hitTest(info.x, info.y);
@@ -194,11 +196,17 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
       if (!info || event.pointerId !== info.pointerId) return;
       const wasActive = info.active;
       const lessonId = info.lessonId;
+      const originClassId = info.originClassId;
+      const originSlotId = info.originSlotId;
       const targetClassId = info.targetClassId;
       const targetSlotId = info.targetSlotId;
       finishDrag();
       if (wasActive) {
-        if (targetClassId && targetSlotId) {
+        if (
+          targetClassId &&
+          targetSlotId &&
+          !(targetClassId === originClassId && targetSlotId === originSlotId)
+        ) {
           handlersRef.current.onMoveLesson(lessonId, targetClassId, targetSlotId);
         }
       } else {
@@ -206,17 +214,23 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
       }
     };
 
-    const onPointerCancel = () => {
-      finishDrag();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && dragRef.current?.active) {
+        finishDrag();
+      }
     };
+
+    const onPointerCancel = () => finishDrag();
 
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
     window.addEventListener("pointercancel", onPointerCancel);
+    window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
       window.removeEventListener("pointercancel", onPointerCancel);
+      window.removeEventListener("keydown", onKeyDown);
     };
   }, [finishDrag, updateGhostPosition]);
 
@@ -233,6 +247,8 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
     }
     dragRef.current = {
       lessonId: lesson.id,
+      originClassId: lesson.classGroupId,
+      originSlotId: lesson.slotId,
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
@@ -251,23 +267,37 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
 
   const ghostLesson = ghostLessonId ? lessonById.get(ghostLessonId) : undefined;
 
+  const hoverStatus = useMemo(() => {
+    if (!ghostLesson || !hover) return null;
+    if (hover.classGroupId === ghostLesson.classGroupId && hover.slotId === ghostLesson.slotId) {
+      return { kind: "same" as const };
+    }
+    const plan = planMove(state, ghostLesson.id, {
+      classGroupId: hover.classGroupId,
+      slotId: hover.slotId,
+      day,
+    });
+    if (!plan.ok) return { kind: "blocked" as const };
+    const occupant = lessonByCell.get(`${hover.classGroupId}|${hover.slotId}`);
+    return { kind: occupant ? ("swap" as const) : ("move" as const) };
+  }, [ghostLesson, hover, state, day, lessonByCell]);
+
   const gridStyle = {
-    gridTemplateColumns: `78px repeat(${classes.length}, minmax(180px, 1fr))`,
-    "--gap": "12px",
+    gridTemplateColumns: `66px repeat(${classes.length}, minmax(146px, 1fr))`,
   } as React.CSSProperties;
 
   if (classes.length === 0) {
     return (
-      <div className="mx-auto my-10 max-w-xl rounded-2xl border border-zinc-200 bg-white p-7 text-center shadow-sm dark:border-zinc-700 dark:bg-zinc-900">
+      <div className="mx-auto my-8 max-w-xl rounded-2xl border border-zinc-200 bg-white p-7 text-center shadow-sm dark:border-zinc-700 dark:bg-zinc-900">
         <h2 className="text-xl font-bold">Начнём с классов</h2>
-        <p className="mt-3 text-base text-zinc-600 dark:text-zinc-300">
-          Для этой смены ещё нет классов. Добавьте классы и педагогов в справочниках или загрузите готовое демонстрационное расписание для знакомства с доской.
+        <p className="mt-2.5 text-sm text-zinc-600 dark:text-zinc-300">
+          В этой смене ещё нет классов (5–11). Добавьте классы и педагогов в разделе «Редактирование / Справочники» или загрузите готовый демонстрационный пример.
         </p>
         <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
           <button
             type="button"
             onClick={onOpenDictionaries}
-            className="rounded-lg bg-sky-700 px-5 py-3 font-semibold text-white hover:bg-sky-800"
+            className="rounded-lg bg-sky-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-sky-800"
           >
             Открыть справочники
           </button>
@@ -276,9 +306,9 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
               type="button"
               onClick={() => {
                 replaceState(createDemoState());
-                pushToast("Загружен демонстрационный пример расписания", "success");
+                pushToast("Загружен демонстрационный пример расписания (5–11 классы)", "success");
               }}
-              className="rounded-lg border border-zinc-300 bg-white px-5 py-3 font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
+              className="rounded-lg border border-zinc-300 bg-white px-5 py-2.5 text-sm font-semibold text-zinc-800 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
             >
               Загрузить демо-пример
             </button>
@@ -290,35 +320,53 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
 
   return (
     <div className="relative h-full">
-      <div ref={scrollRef} className="screen-only h-full overflow-auto pb-24">
-        <div className="grid w-max min-w-full gap-3 p-3" style={gridStyle}>
-          <div className="sticky left-0 top-0 z-40 rounded-xl border border-zinc-200 bg-zinc-100/95 p-2 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/95" />
+      <div ref={scrollRef} className="screen-only h-full overflow-auto pb-16">
+        <div className="grid w-max min-w-full gap-1.5 p-2.5" style={gridStyle}>
+          {/* Левый верхний угол */}
+          <div className="sticky left-0 top-0 z-40 flex items-center justify-center rounded-lg border border-zinc-200 bg-zinc-100/95 px-1 py-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-400 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/95">
+            Урок
+          </div>
+
+          {/* Шапки классов */}
           {classes.map((classGroup) => (
             <div
               key={classGroup.id}
-              className="sticky top-0 z-30 rounded-xl border border-zinc-200 bg-zinc-100/95 px-3 py-2 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/95"
+              className="sticky top-0 z-30 rounded-lg border border-zinc-200 bg-zinc-100/95 px-2.5 py-1.5 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/95"
             >
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-sm font-extrabold tracking-tight">{classGroup.name}</span>
+              <div className="flex items-baseline justify-between gap-1.5">
+                <span className="text-[13px] font-extrabold tracking-tight text-zinc-900 dark:text-zinc-100">
+                  {classGroup.name}
+                </span>
                 <span className="font-mono text-[10px] text-zinc-500 dark:text-zinc-400">
                   {lessonsCountByClass.get(classGroup.id) ?? 0} {t("board.lessons")}
                 </span>
               </div>
+              {classGroup.description ? (
+                <p className="truncate text-[10px] leading-tight text-zinc-400 dark:text-zinc-500">
+                  {classGroup.description}
+                </p>
+              ) : null}
             </div>
           ))}
 
+          {/* Строки уроков по времени */}
           {slots.map((slot) => (
             <Fragment key={slot.id}>
-              <div className="sticky left-0 z-20 flex flex-col items-center justify-start rounded-xl bg-zinc-50/95 px-1 pt-2 text-center dark:bg-zinc-900/95">
-                <span className="font-mono text-xs font-bold text-zinc-500 dark:text-zinc-400">
+              <div className="sticky left-0 z-20 flex flex-col items-center justify-center rounded-lg border border-zinc-200/80 bg-zinc-50/95 px-1 py-1 text-center backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/95">
+                <span className="font-mono text-xs font-extrabold leading-none text-zinc-700 dark:text-zinc-200">
                   {slot.position}
                 </span>
-                <span className="font-mono text-xs leading-tight text-zinc-500 dark:text-zinc-500">
+                <span className="mt-0.5 font-mono text-[10px] leading-tight text-zinc-500 dark:text-zinc-400">
                   {slot.start}
                 </span>
-                <span className="font-mono text-xs leading-tight text-zinc-500 dark:text-zinc-500">
+                <span className="font-mono text-[10px] leading-tight text-zinc-400 dark:text-zinc-500">
                   {slot.end}
                 </span>
+                {slot.label ? (
+                  <span className="mt-0.5 max-w-full truncate px-0.5 text-[9px] font-semibold text-sky-700 dark:text-sky-300" title={slot.label}>
+                    {slot.label}
+                  </span>
+                ) : null}
               </div>
 
               {classes.map((classGroup) => {
@@ -327,6 +375,25 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
                 const cellKey = `${day}|${slot.id}|${classGroup.id}`;
                 const isHover = hover?.classGroupId === classGroup.id && hover?.slotId === slot.id;
                 const isFlash = flashCellKey === cellKey;
+                const isDraggingOrigin = Boolean(
+                  ghostLesson &&
+                    (lesson?.id === ghostLesson.id || lesson?.id === ghostLesson.mergedWithId),
+                );
+
+                let hoverStyle =
+                  "border-zinc-200/85 bg-white/65 dark:border-zinc-800 dark:bg-zinc-900/40";
+                if (isHover && hoverStatus) {
+                  if (hoverStatus.kind === "blocked") {
+                    hoverStyle =
+                      "border-red-400 bg-red-50/80 ring-2 ring-red-400/60 dark:bg-red-950/40";
+                  } else if (hoverStatus.kind === "swap") {
+                    hoverStyle =
+                      "border-amber-500 bg-amber-50/90 ring-2 ring-amber-400/70 dark:bg-amber-950/40";
+                  } else if (hoverStatus.kind === "move") {
+                    hoverStyle =
+                      "border-sky-500 bg-sky-50/90 ring-2 ring-sky-400/70 dark:bg-sky-950/40";
+                  }
+                }
 
                 let card: React.ReactNode = null;
                 if (lesson) {
@@ -339,7 +406,7 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
                     (filterClassroomId !== "" && occurrence.classroomId !== filterClassroomId);
 
                   card = (
-                    <div className="absolute inset-y-0 left-0 right-0">
+                    <div className="h-full w-full">
                       <LessonCard
                         subject={subjectById.get(occurrence.subjectId)}
                         teacher={teacherById.get(occurrence.teacherId)}
@@ -349,6 +416,7 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
                         cancelled={isCancelled(lesson, dateForDay(day, weekOffset))}
                         conflict={conflict}
                         dimmed={dimmed}
+                        dragging={isDraggingOrigin}
                         merged={Boolean(partner)}
                         mergedLabel={partnerName}
                         onPointerDown={(event) => startDrag(event, lesson)}
@@ -369,15 +437,48 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
                     data-board-cell="1"
                     data-class-id={classGroup.id}
                     data-slot-id={slot.id}
-                    className={`relative min-h-[124px] rounded-xl border transition ${
-                      isHover
-                        ? "border-sky-500 bg-sky-50/80 ring-2 ring-sky-400/60 dark:bg-sky-950/40"
-                        : "border-zinc-200 bg-white/60 dark:border-zinc-800 dark:bg-zinc-900/40"
-                    } ${isFlash ? "flash-cell" : ""}`}
+                    className={`relative min-h-[62px] rounded-lg border transition-colors ${hoverStyle} ${
+                      isFlash ? "flash-cell" : ""
+                    }`}
                   >
                     {card}
                     {!lesson ? (
-                      <button type="button" onClick={() => onCreateLesson(classGroup.id, slot.id)} aria-label={`Добавить урок: ${classGroup.name}, ${slot.position} урок`} className="flex min-h-[124px] w-full items-center justify-center rounded-xl text-sm font-medium text-zinc-500 hover:bg-sky-50 hover:text-sky-800 focus-visible:ring-2 focus-visible:ring-sky-600 dark:hover:bg-zinc-800">+ Добавить</button>
+                      <button
+                        type="button"
+                        onClick={() => onCreateLesson(classGroup.id, slot.id)}
+                        aria-label={`Добавить урок: ${classGroup.name}, ${slot.position} урок`}
+                        className="group flex h-full min-h-[62px] w-full items-center justify-center rounded-lg text-[11px] font-medium text-zinc-400 transition hover:bg-sky-50/80 hover:text-sky-700 focus-visible:ring-2 focus-visible:ring-sky-600 dark:text-zinc-600 dark:hover:bg-zinc-800/80 dark:hover:text-sky-300"
+                      >
+                        <span className="opacity-55 transition-opacity group-hover:opacity-100">
+                          + Добавить
+                        </span>
+                      </button>
+                    ) : null}
+
+                    {isHover && hoverStatus && hoverStatus.kind !== "same" ? (
+                      <div
+                        className={`pointer-events-none absolute -top-2.5 right-1.5 z-40 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold text-white shadow ${
+                          hoverStatus.kind === "blocked"
+                            ? "bg-red-600"
+                            : hoverStatus.kind === "swap"
+                              ? "bg-amber-600"
+                              : "bg-sky-600"
+                        }`}
+                      >
+                        {hoverStatus.kind === "blocked" ? (
+                          <>
+                            <Ban size={10} /> Нельзя
+                          </>
+                        ) : hoverStatus.kind === "swap" ? (
+                          <>
+                            <ArrowLeftRight size={10} /> Обмен
+                          </>
+                        ) : (
+                          <>
+                            <MoveRight size={10} /> Сюда
+                          </>
+                        )}
+                      </div>
                     ) : null}
                   </div>
                 );
@@ -402,16 +503,16 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
                 });
                 pushToast("Добавлена строка урока в текущую смену", "success");
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-zinc-300 bg-white/70 px-4 py-2.5 text-xs font-semibold text-zinc-600 transition hover:border-sky-400 hover:bg-sky-50 hover:text-sky-800 dark:border-zinc-700 dark:bg-zinc-900/50 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-zinc-300 bg-white/80 px-3 py-1.5 text-xs font-semibold text-zinc-600 transition hover:border-sky-400 hover:bg-sky-50 hover:text-sky-800 dark:border-zinc-700 dark:bg-zinc-900/50 dark:text-zinc-300 dark:hover:bg-zinc-800"
             >
-              + Добавить строку урока по времени ({slots.length + 1}-й урок)
+              + Добавить {slots.length + 1}-й урок по времени
             </button>
           </div>
         </div>
       </div>
 
       {ghostLesson ? (
-        <div ref={ghostRef} className="drag-ghost w-[160px]">
+        <div ref={ghostRef} className="drag-ghost w-[158px]">
           <LessonCard
             subject={subjectById.get(ghostLesson.subjectId)}
             teacher={teacherById.get(ghostLesson.teacherId)}

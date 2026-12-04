@@ -27,8 +27,15 @@ try {
  const teacherLogin=await request('/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({login:'teacher',password:'teacher-password'})});assert.equal(teacherLogin.status,200);
  const teacherCookie=teacherLogin.headers.get('set-cookie').split(';')[0];const teacherHeaders={'content-type':'application/json',cookie:teacherCookie};
  assert.equal((await request('/api/users',{headers:teacherHeaders})).status,403);
+ // Редактирование собственного профиля (имя, должность, био, смена логина с подтверждением пароля)
+ const profileUpdate=await request('/api/profile',{method:'PUT',headers:teacherHeaders,body:JSON.stringify({displayName:'Иванова М.П.',position:'Завуч',bio:'Кабинет 204',newLogin:'teacher_updated',currentPassword:'teacher-password'})});
+ assert.equal(profileUpdate.status,200);
+ const profileData=await profileUpdate.json();
+ assert.equal(profileData.login,'teacher_updated');
+ assert.equal(profileData.displayName,'Иванова М.П.');
+ assert.equal(profileData.position,'Завуч');
  assert.equal((await request('/api/password',{method:'POST',headers:teacherHeaders,body:JSON.stringify({current:'teacher-password',password:'new-teacher-password'})})).status,200);
- const users=await (await request('/api/users',{headers})).json();const teacher=users.find(u=>u.login==='teacher');assert.ok(teacher);
+ const users=await (await request('/api/users',{headers})).json();const teacher=users.find(u=>u.login==='teacher_updated');assert.ok(teacher);
  assert.equal((await request(`/api/users/${teacher.id}`,{method:'DELETE',headers})).status,200);
  assert.equal((await request('/api/state',{headers:teacherHeaders})).status,401);
 

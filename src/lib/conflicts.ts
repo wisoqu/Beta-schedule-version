@@ -6,10 +6,12 @@ import type {
   ScheduleState,
 } from "../types.ts";
 import { parseTime, rangesOverlap, type TimeRange } from "./time.ts";
+import { effectiveSlotsForDay } from "./templates.ts";
 
 export interface ConflictContext {
   lessons: Lesson[];
   slots: LessonSlot[];
+  slotsByDay?: Map<number, Map<string, LessonSlot>>;
   teachers: Map<string, string>;
   classrooms: Map<string, string>;
   subjects: Map<string, string>;
@@ -17,9 +19,15 @@ export interface ConflictContext {
 }
 
 export function buildContext(state: ScheduleState): ConflictContext {
+  const slotsByDay = new Map<number, Map<string, LessonSlot>>();
+  for (let d = 0; d < 6; d += 1) {
+    const daySlots = effectiveSlotsForDay(state, d);
+    slotsByDay.set(d, new Map(daySlots.map((s) => [s.id, s])));
+  }
   return {
     lessons: state.lessons,
     slots: state.slots,
+    slotsByDay,
     teachers: new Map(state.teachers.map((t) => [t.id, t.fullName])),
     classrooms: new Map(state.classrooms.map((c) => [c.id, c.name])),
     subjects: new Map(state.subjects.map((s) => [s.id, s.name])),
@@ -49,14 +57,17 @@ export function conflictKey(type: ConflictType, a: string, b: string): string {
  * это один и тот же урок для двух классов.
  */
 export function detectConflicts(ctx: ConflictContext): Conflict[] {
-  const slotById = new Map(ctx.slots.map((slot) => [slot.id, slot]));
+  const fallbackSlotById = new Map(ctx.slots.map((slot) => [slot.id, slot]));
+  const lookupSlot = (day: number, slotId: string) =>
+    ctx.slotsByDay?.get(day)?.get(slotId) ?? fallbackSlotById.get(slotId);
   const conflicts: Conflict[] = [];
   const lessons = ctx.lessons;
 
   for (let i = 0; i < lessons.length; i += 1) {
     const a = lessons[i];
     if (!a) continue;
-    const rangeA = slotRange(slotById.get(a.slotId));
+    const slotA = lookupSlot(a.day, a.slotId);
+    const rangeA = slotRange(slotA);
     if (!rangeA) continue;
 
     for (let j = i + 1; j < lessons.length; j += 1) {
@@ -66,7 +77,8 @@ export function detectConflicts(ctx: ConflictContext): Conflict[] {
       // Партнёры по совмещёнке — это один урок, а не накладка.
       if (a.mergedWithId && a.mergedWithId === b.id) continue;
 
-      const rangeB = slotRange(slotById.get(b.slotId));
+      const slotB = lookupSlot(b.day, b.slotId);
+      const rangeB = slotRange(slotB);
       if (!rangeB) continue;
       if (!rangesOverlap(rangeA, rangeB)) continue;
 
@@ -77,7 +89,6 @@ export function detectConflicts(ctx: ConflictContext): Conflict[] {
 
       for (const type of types) {
         const resource = type === "teacher" ? a.teacherId : type === "classroom" ? a.classroomId : a.classGroupId;
-        // Acknowledgement applies to this resource and interval, not every future conflict between these lessons.
         const key = `${conflictKey(type, a.id, b.id)}:${resource}:${a.day}:${[`${a.id}@${rangeA.start}-${rangeA.end}`, `${b.id}@${rangeB.start}-${rangeB.end}`].sort().join("|")}`;
         const classNames = [ctx.classGroups.get(a.classGroupId), ctx.classGroups.get(b.classGroupId)]
           .filter((name): name is string => Boolean(name));
@@ -86,8 +97,8 @@ export function detectConflicts(ctx: ConflictContext): Conflict[] {
           type,
           day: a.day,
           slotId: a.slotId,
-          start: slotById.get(a.slotId)?.start ?? "",
-          end: slotById.get(a.slotId)?.end ?? "",
+          start: slotA?.start ?? "",
+          end: slotA?.end ?? "",
           lessonIds: [a.id, b.id],
           title: conflictTitle(type),
           detail: conflictDetail(type, ctx, a, b),

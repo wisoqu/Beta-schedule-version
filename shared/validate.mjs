@@ -2,9 +2,10 @@
 export function validateSchedule(s) {
  const object=x=>x && typeof x==='object' && !Array.isArray(x);
  const text=x=>typeof x==='string' && x.length<=500;
+ const optText=x=>x===undefined || text(x);
  const id=x=>typeof x==='string' && x.length>0 && x.length<=150;
  const arrays=['shifts','slots','classGroups','teachers','classrooms','subjects','lessons','acknowledged'];
- if(!object(s)||!object(s.meta)||!text(s.meta.schoolName)||!text(s.meta.academicYear)||(s.meta.timezone!==undefined&&!text(s.meta.timezone))||![5,6].includes(s.schoolDays)||arrays.some(k=>!Array.isArray(s[k])||s[k].length>20000)) return 'Некорректная структура расписания.';
+ if(!object(s)||!object(s.meta)||!text(s.meta.schoolName)||!text(s.meta.academicYear)||!optText(s.meta.timezone)||!optText(s.meta.description)||![5,6].includes(s.schoolDays)||arrays.some(k=>!Array.isArray(s[k])||s[k].length>20000)) return 'Некорректная структура расписания.';
  for(const k of arrays.filter(k=>k!=='acknowledged')) {
    if(s[k].some(x=>!object(x)||!id(x.id)) || new Set(s[k].map(x=>x.id)).size!==s[k].length) return `Некорректные или повторяющиеся записи: ${k}.`;
  }
@@ -12,10 +13,24 @@ export function validateSchedule(s) {
  const teachers=new Set(s.teachers.map(x=>x.id)); const rooms=new Set(s.classrooms.map(x=>x.id)); const subjects=new Set(s.subjects.map(x=>x.id)); const lessons=new Map(s.lessons.map(x=>[x.id,x]));
  const time=x=>typeof x==='string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(x);
  const dateValid=x=>typeof x==='string' && /^\d{4}-\d{2}-\d{2}$/.test(x) && !Number.isNaN(Date.parse(x+'T00:00:00Z')) && new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x;
- if(s.shifts.some(x=>!text(x.name)||!Number.isFinite(x.order)) || s.slots.some(x=>!shifts.has(x.shiftId)||!Number.isInteger(x.position)||x.position<1||!time(x.start)||!time(x.end)||x.start>=x.end)) return 'Некорректные смены или время уроков.';
- if(s.classGroups.some(x=>!text(x.name)||!shifts.has(x.shiftId)||!Number.isFinite(x.order))) return 'Некорректный список классов.';
- if(s.teachers.some(x=>!text(x.fullName)||!Array.isArray(x.subjects)||x.subjects.some(y=>!subjects.has(y))||(x.position!==undefined&&!text(x.position)))) return 'Некорректный список педагогов.';
- if(s.classrooms.some(x=>!text(x.name)||(x.floor!==undefined&&!text(x.floor))||(x.role!==undefined&&!text(x.role)))) return 'Некорректный список кабинетов.';
+ const validSlot=x=>object(x)&&id(x.id)&&shifts.has(x.shiftId)&&Number.isInteger(x.position)&&x.position>=1&&time(x.start)&&time(x.end)&&x.start<x.end&&optText(x.label);
+ if(s.shifts.some(x=>!text(x.name)||!Number.isFinite(x.order)) || s.slots.some(x=>!validSlot(x))) return 'Некорректные смены или время уроков.';
+ if(s.templates!==undefined) {
+   if(!Array.isArray(s.templates)||s.templates.length>100) return 'Некорректные шаблоны звонков.';
+   if(new Set(s.templates.map(t=>t?.id)).size!==s.templates.length) return 'Повторяющиеся шаблоны звонков.';
+   for(const tpl of s.templates) {
+     if(!object(tpl)||!id(tpl.id)||!text(tpl.name)||!optText(tpl.description)||!Array.isArray(tpl.slots)||tpl.slots.length>200||tpl.slots.some(sl=>!validSlot(sl))) return 'Некорректный шаблон звонков.';
+   }
+ }
+ if(s.dayTemplates!==undefined) {
+   if(!object(s.dayTemplates)||Object.keys(s.dayTemplates).length>20) return 'Некорректная привязка шаблонов по дням.';
+   for(const [d,tid] of Object.entries(s.dayTemplates)) {
+     if(!/^[0-5]$/.test(d)||typeof tid!=='string'||tid.length>150) return 'Некорректная привязка шаблонов по дням.';
+   }
+ }
+ if(s.classGroups.some(x=>!text(x.name)||!shifts.has(x.shiftId)||!Number.isFinite(x.order)||!optText(x.description))) return 'Некорректный список классов.';
+ if(s.teachers.some(x=>!text(x.fullName)||!Array.isArray(x.subjects)||x.subjects.some(y=>!subjects.has(y))||!optText(x.position)||!optText(x.description))) return 'Некорректный список педагогов.';
+ if(s.classrooms.some(x=>!text(x.name)||!optText(x.floor)||!optText(x.role)||!optText(x.description)||(x.capacity!==undefined&&(!Number.isFinite(x.capacity)||x.capacity<0||x.capacity>5000)))) return 'Некорректный список кабинетов.';
  if(s.subjects.some(x=>!text(x.name)||!text(x.shortName))) return 'Некорректный список предметов.';
  const cells=new Set();
  for(const l of s.lessons) {

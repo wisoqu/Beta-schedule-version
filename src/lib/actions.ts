@@ -1,4 +1,5 @@
 import type {
+  BellTemplate,
   Classroom,
   ClassGroup,
   Lesson,
@@ -6,6 +7,7 @@ import type {
   Subject,
   Teacher,
 } from "../types.ts";
+import { ensureTemplates } from "./templates.ts";
 
 export type ScheduleAction =
   | { type: "lesson/add"; lesson: Lesson }
@@ -27,8 +29,13 @@ export type ScheduleAction =
   | { type: "classGroup/update"; id: string; patch: Partial<ClassGroup> }
   | { type: "classGroup/remove"; id: string }
   | { type: "slot/add"; shiftId: string; start: string; end: string }
-  | { type: "slot/update"; id: string; patch: Partial<{ position: number; start: string; end: string }> }
+  | { type: "slot/update"; id: string; patch: Partial<{ position: number; start: string; end: string; label?: string }> }
   | { type: "slot/remove"; id: string }
+  | { type: "template/upsert"; template: BellTemplate }
+  | { type: "template/remove"; id: string }
+  | { type: "template/assignDay"; day: number; templateId: string }
+  | { type: "template/applyAsBase"; templateId: string }
+  | { type: "day/copyLessons"; fromDay: number; toDay: number; shiftId?: string }
   | { type: "meta/update"; patch: Partial<ScheduleState["meta"]> }
   | { type: "schoolDays/update"; days: number }
   | { type: "ack/toggle"; key: string }
@@ -244,6 +251,109 @@ function applyAction(state: ScheduleState, action: ScheduleAction): ScheduleStat
     case "slot/remove": {
       next.slots = next.slots.filter((s) => s.id !== action.id);
       next.lessons = next.lessons.filter((l) => l.slotId !== action.id);
+      return next;
+    }
+
+    case "template/upsert": {
+      const list = ensureTemplates(next).map((t) => structuredClone(t));
+      const idx = list.findIndex((t) => t.id === action.template.id);
+      if (idx >= 0) list[idx] = structuredClone(action.template);
+      else list.push(structuredClone(action.template));
+      next.templates = list;
+      return next;
+    }
+
+    case "template/remove": {
+      const list = ensureTemplates(next).filter((t) => t.id !== action.id);
+      if (list.length === 0) return state;
+      next.templates = list;
+      if (next.dayTemplates) {
+        const fallback = list[0]!.id;
+        for (const [d, tid] of Object.entries(next.dayTemplates)) {
+          if (tid === action.id) next.dayTemplates[d] = fallback;
+        }
+      }
+      return next;
+    }
+
+    case "template/assignDay": {
+      if (!next.templates || next.templates.length === 0) {
+        next.templates = ensureTemplates(next);
+      }
+      next.dayTemplates = { ...(next.dayTemplates ?? {}) };
+      if (!action.templateId) {
+        delete next.dayTemplates[String(action.day)];
+      } else {
+        next.dayTemplates[String(action.day)] = action.templateId;
+      }
+      return next;
+    }
+
+    case "template/applyAsBase": {
+      const list = ensureTemplates(next);
+      const chosen = list.find((t) => t.id === action.templateId);
+      if (!chosen) return state;
+      next.templates = list;
+      // Обновляем базовые state.slots с сохранением идентификаторов существующих слотов, чтобы не потерять уроки.
+      const existingByKey = new Map(next.slots.map((s) => [`${s.shiftId}|${s.position}`, s]));
+      const updatedSlots = chosen.slots.map((s) => {
+        const prev = existingByKey.get(`${s.shiftId}|${s.position}`);
+        return {
+          id: prev?.id ?? s.id,
+          shiftId: s.shiftId,
+          position: s.position,
+          start: s.start,
+          end: s.end,
+          label: s.label,
+        };
+      });
+      const validIds = new Set(updatedSlots.map((s) => s.id));
+      next.slots = updatedSlots;
+      next.lessons = next.lessons.filter((l) => validIds.has(l.slotId));
+      return next;
+    }
+
+    case "day/copyLessons": {
+      if (action.fromDay === action.toDay) return state;
+      const allowedClasses = action.shiftId
+        ? new Set(next.classGroups.filter((c) => c.shiftId === action.shiftId).map((c) => c.id))
+        : new Set(next.classGroups.map((c) => c.id));
+      // Удаляем старые уроки целевого дня для выбранных классов (и чистим их разорванные совмещёнки)
+      const removedIds = new Set(
+        next.lessons
+          .filter((l) => l.day === action.toDay && allowedClasses.has(l.classGroupId))
+          .map((l) => l.id),
+      );
+      next.lessons = next.lessons.filter((l) => !removedIds.has(l.id));
+      for (const l of next.lessons) {
+        if (l.mergedWithId && removedIds.has(l.mergedWithId)) l.mergedWithId = null;
+      }
+
+      const sourceLessons = next.lessons.filter(
+        (l) => l.day === action.fromDay && allowedClasses.has(l.classGroupId),
+      );
+      const idMap = new Map<string, string>();
+      for (const src of sourceLessons) {
+        idMap.set(
+          src.id,
+          `lesson_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+        );
+      }
+      for (const src of sourceLessons) {
+        const newId = idMap.get(src.id)!;
+        const partnerNewId = src.mergedWithId ? (idMap.get(src.mergedWithId) ?? null) : null;
+        next.lessons.push({
+          id: newId,
+          classGroupId: src.classGroupId,
+          day: action.toDay,
+          slotId: src.slotId,
+          subjectId: src.subjectId,
+          teacherId: src.teacherId,
+          classroomId: src.classroomId,
+          note: src.note,
+          mergedWithId: partnerNewId,
+        });
+      }
       return next;
     }
 

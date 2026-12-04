@@ -55,6 +55,15 @@ export function buildClassIcs(state, classGroupId) {
   const teacherById = new Map(state.teachers.map((t) => [t.id, t]));
   const classroomById = new Map(state.classrooms.map((c) => [c.id, c]));
   const slotById = new Map(state.slots.map((s) => [s.id, s]));
+  const lookupSlotForDay = (day, slotId) => {
+    const base = slotById.get(slotId);
+    if (!base) return null;
+    const tplId = state.dayTemplates?.[String(day)];
+    const tpl = tplId && Array.isArray(state.templates) ? state.templates.find((t) => t.id === tplId) : null;
+    if (!tpl || !Array.isArray(tpl.slots)) return base;
+    const ov = tpl.slots.find((s) => s.shiftId === base.shiftId && s.position === base.position);
+    return ov ? { ...base, start: ov.start, end: ov.end } : base;
+  };
 
   const tz = isValidTimeZone(state.meta?.timezone) ? state.meta.timezone : "";
   const tzParam = tz ? `;TZID=${tz}` : "";
@@ -82,7 +91,7 @@ export function buildClassIcs(state, classGroupId) {
 
   for (const lesson of lessons) {
     if (lesson.day >= days) continue;
-    const slot = slotById.get(lesson.slotId);
+    const slot = lookupSlotForDay(lesson.day, lesson.slotId);
     if (!slot) continue;
     const subject = subjectById.get(lesson.subjectId);
     const teacher = teacherById.get(lesson.teacherId);

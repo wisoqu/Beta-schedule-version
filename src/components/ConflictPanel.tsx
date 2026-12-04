@@ -34,6 +34,8 @@ export const ConflictPanel: React.FC<ConflictPanelProps> = ({
 
   const renderRow = (conflict: Conflict, isAcknowledged: boolean) => {
     const slot = slotById.get(conflict.slotId);
+    const startLabel = conflict.start || slot?.start || "";
+    const endLabel = conflict.end || slot?.end || "";
     const classes = conflict.classNames.join(", ");
     return (
       <li
@@ -59,7 +61,7 @@ export const ConflictPanel: React.FC<ConflictPanelProps> = ({
             </p>
             <p className="mt-1 font-mono text-[10px] text-zinc-400 dark:text-zinc-500">
               {classes} · {t(`day.short.${["mon", "tue", "wed", "thu", "fri", "sat"][conflict.day] ?? "mon"}` as Parameters<typeof t>[0])}
-              {slot ? ` · ${slot.start}–${slot.end}` : ""}
+              {startLabel && endLabel ? ` · ${startLabel}–${endLabel}` : ""}
             </p>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {!isAcknowledged ? (
