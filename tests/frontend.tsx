@@ -398,6 +398,36 @@ async function main() {
     assert.ok(text().includes("(копия)"), "назначенный шаблон отображается на плашке дня");
   });
 
+  await step("Этап 5: диалог предпросмотра печати и PDF открывается, переключает разрезы и совпадает с макетом печати", async () => {
+    const printBtn = Array.from(document.querySelectorAll("header button")).find((b) =>
+      (b.textContent ?? "").includes("Печать"),
+    );
+    assert.ok(printBtn, "нет кнопки Печать в шапке");
+    await act(async () => {
+      printBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+    const dialog = document.querySelector('[aria-label="Предпросмотр печати и экспорт в PDF"]');
+    assert.ok(dialog, "не открылось окно предпросмотра печати A4");
+    assert.ok(text().includes("Сохранить в PDF"), "нет кнопки Сохранить в PDF");
+    assert.ok(text().includes("Лист 1 из"), "нет нумерации листов A4 в шапке предпросмотра");
+
+    // Переключаем вид на «По учителям» и проверяем обновление листов как в предпросмотре, так и в .print-only
+    const viewSelect = document.querySelector('[aria-label="Вид печатной таблицы"]') as HTMLSelectElement | null;
+    assert.ok(viewSelect, "нет переключателя вида печатной таблицы");
+    await act(async () => {
+      viewSelect.value = "teachers";
+      viewSelect.dispatchEvent(new window.Event("change", { bubbles: true }));
+    });
+    assert.ok(dialog.textContent?.includes("По учителям"), "предпросмотр не переключился в режим По учителям");
+    const hiddenPrintArea = document.querySelector(".print-only");
+    assert.ok(hiddenPrintArea?.textContent?.includes("По учителям"), "печатный DOM не синхронизирован с предпросмотром 1-в-1");
+
+    const closeBtn = document.querySelector('[aria-label="Закрыть предпросмотр печати"]');
+    await act(async () => {
+      closeBtn?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+  });
+
   await act(async () => root.unmount());
   window.close();
   console.log(`\nВсего DOM-проверок пройдено: ${passed}\n`);

@@ -31,6 +31,7 @@ import {
   getVisibleSlotCountForClassDay,
 } from "../src/lib/classSlots.ts";
 import { ensureTemplates } from "../src/lib/templates.ts";
+import { buildPrintSheets, chunkColumnsUniformly, compactTeacherName } from "../src/lib/printLayout.ts";
 import { CURRENT_SCHEMA_VERSION, migrateScheduleState } from "../shared/migrate.mjs";
 import type { Lesson, ScheduleState } from "../src/types.ts";
 
@@ -571,6 +572,74 @@ step("Этап 3: разное число уроков у классов (5 у 5
   const cleared = clearLessonsForDay({ state: afterParallelCopy, day: 0, classIds: ["c_6a", "c_6b"] });
   assert.equal(cleared.lessons.filter((l) => l.classGroupId === "c_6a" && l.day === 0).length, 0);
   assert.equal(cleared.lessons.filter((l) => l.classGroupId === "c1" && l.day === 0).length, 2);
+});
+
+step("Этап 5: равномерное разбиение классов по листам A4 без 1-колоночного хвоста (17 → 6+6+5, 13 → 5+4+4)", () => {
+  const items17 = Array.from({ length: 17 }, (_, i) => `c_${i + 1}`);
+  const chunks17 = chunkColumnsUniformly(items17, 6);
+  assert.deepEqual(chunks17.map((c) => c.length), [6, 6, 5]);
+
+  // При maxPerSheet = 8 из 17 классов получается 3 листа [6, 6, 5], а не [8, 8, 1]
+  const chunks17Max8 = chunkColumnsUniformly(items17, 8);
+  assert.deepEqual(chunks17Max8.map((c) => c.length), [6, 6, 5]);
+
+  // 13 классов при max=6 делятся на [5, 4, 4], а не [6, 6, 1]
+  const items13 = Array.from({ length: 13 }, (_, i) => `c_${i + 1}`);
+  assert.deepEqual(chunkColumnsUniformly(items13, 6).map((c) => c.length), [5, 4, 4]);
+
+  assert.equal(
+    compactTeacherName("Константинопольский Александр Сергеевич", true),
+    "Константинопольский А.С.",
+  );
+});
+
+step("Этап 5: генератор печатных листов поддерживает разрезы по классам / учителям / кабинетам и отсечение пустых хвостов", () => {
+  const demo = createDemoState();
+  // По классам: обе смены на понедельник -> 2 листа (1 лист для 5 классов 1-й смены + 1 лист для 3 классов 2-й смены)
+  const sheetsBoth = buildPrintSheets(demo, {
+    period: "day",
+    day: 0,
+    weekOffset: 0,
+    shiftFilter: "both",
+    viewType: "classes",
+    density: "normal",
+    maxColumnsPerSheet: 6,
+    blackAndWhite: false,
+    trimTrailingEmptySlots: true,
+  });
+  assert.equal(sheetsBoth.length, 2);
+  assert.equal(sheetsBoth[0]?.sheetNumber, 1);
+  assert.equal(sheetsBoth[0]?.totalSheets, 2);
+  // В 1-й смене на Пн последний занятый слот — 6-й (совмещёнка физкультуры), пустой 7-й слот отсечён!
+  assert.equal(sheetsBoth[0]?.rows.length, 6, "пустой хвостовой 7-й слот не печатается");
+
+  // Разрезы «По учителям» и «По кабинетам» формируют корректные таблицы с нумерацией
+  const teacherSheets = buildPrintSheets(demo, {
+    period: "day",
+    day: 0,
+    weekOffset: 0,
+    shiftFilter: "first",
+    viewType: "teachers",
+    density: "compact",
+    maxColumnsPerSheet: 6,
+    blackAndWhite: true,
+    trimTrailingEmptySlots: true,
+  });
+  assert.ok(teacherSheets.length >= 1 && teacherSheets[0]!.columns.length > 0);
+  assert.equal(teacherSheets[0]?.viewTitle, "По учителям");
+
+  const roomSheets = buildPrintSheets(demo, {
+    period: "day",
+    day: 0,
+    weekOffset: 0,
+    shiftFilter: "first",
+    viewType: "classrooms",
+    density: "normal",
+    maxColumnsPerSheet: 6,
+    blackAndWhite: false,
+    trimTrailingEmptySlots: true,
+  });
+  assert.ok(roomSheets.length >= 1 && roomSheets[0]!.columns[0]?.title.startsWith("Каб. "));
 });
 
 console.log(`\nВсего проверок пройдено: ${passed}\n`);
