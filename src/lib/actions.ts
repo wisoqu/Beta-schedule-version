@@ -8,6 +8,8 @@ import type {
   Teacher,
 } from "../types.ts";
 import { ensureTemplates } from "./templates.ts";
+import { getClassroomFloor, sortClassroomsNaturally } from "./dictionaries.ts";
+import { migrateScheduleState } from "../../shared/migrate.mjs";
 
 export type ScheduleAction =
   | { type: "lesson/add"; lesson: Lesson }
@@ -152,6 +154,9 @@ function applyAction(state: ScheduleState, action: ScheduleAction): ScheduleStat
 
     case "teacher/remove": {
       next.teachers = next.teachers.filter((t) => t.id !== action.id);
+      for (const subject of next.subjects) {
+        if (subject.defaultTeacherId === action.id) subject.defaultTeacherId = undefined;
+      }
       for (const lesson of next.lessons) {
         if (lesson.teacherId === action.id) lesson.teacherId = "";
         if (lesson.overrides) for (const item of Object.values(lesson.overrides)) if (item.teacherId === action.id) item.teacherId = "";
@@ -160,7 +165,9 @@ function applyAction(state: ScheduleState, action: ScheduleAction): ScheduleStat
     }
 
     case "classroom/add": {
-      next.classrooms.push(action.classroom);
+      const floor = action.classroom.floor ?? (getClassroomFloor(action.classroom) || undefined);
+      next.classrooms.push({ ...action.classroom, ...(floor ? { floor } : {}) });
+      next.classrooms = sortClassroomsNaturally(next.classrooms);
       return next;
     }
 
@@ -168,11 +175,15 @@ function applyAction(state: ScheduleState, action: ScheduleAction): ScheduleStat
       const classroom = next.classrooms.find((c) => c.id === action.id);
       if (!classroom) return state;
       Object.assign(classroom, action.patch);
+      next.classrooms = sortClassroomsNaturally(next.classrooms);
       return next;
     }
 
     case "classroom/remove": {
       next.classrooms = next.classrooms.filter((c) => c.id !== action.id);
+      for (const teacher of next.teachers) {
+        if (teacher.defaultClassroomId === action.id) teacher.defaultClassroomId = undefined;
+      }
       for (const lesson of next.lessons) {
         if (lesson.classroomId === action.id) lesson.classroomId = "";
         if (lesson.overrides) for (const item of Object.values(lesson.overrides)) if (item.classroomId === action.id) item.classroomId = "";
@@ -375,7 +386,7 @@ function applyAction(state: ScheduleState, action: ScheduleAction): ScheduleStat
     }
 
     case "state/replace":
-      return clone(action.state);
+      return migrateScheduleState(clone(action.state)) as ScheduleState;
 
     default:
       return state;

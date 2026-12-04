@@ -13,6 +13,7 @@ import {
   type ScheduleAction,
 } from "../lib/actions.ts";
 import { loadState, saveState } from "../lib/storage.ts";
+import { migrateScheduleState } from "../../shared/migrate.mjs";
 import { createDemoState } from "../data/seed.ts";
 import type { ScheduleState } from "../types.ts";
 
@@ -38,7 +39,7 @@ function initialHistory(): History {
 }
 
 export const ScheduleStoreProvider: React.FC<{ children: React.ReactNode; initialState?: ScheduleState; onChange?: (state: ScheduleState) => void }> = ({ children, initialState, onChange }) => {
-  const [history, rawDispatch] = useReducer(scheduleReducer, initialState, (initial) => initial ? {past: [], present: initial, future: []} : initialHistory());
+  const [history, rawDispatch] = useReducer(scheduleReducer, initialState, (initial) => initial ? {past: [], present: migrateScheduleState(initial) as ScheduleState, future: []} : initialHistory());
   const firstRun = useRef(true);
   const previousRemote = useRef(initialState);
   const skipRemoteSave = useRef(false);

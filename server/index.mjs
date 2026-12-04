@@ -4,6 +4,7 @@ import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypt
 import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { validateSchedule } from '../shared/validate.mjs';
+import { migrateScheduleState } from '../shared/migrate.mjs';
 import { buildClassIcs } from '../shared/ics.mjs';
 
 const LISTEN_HOST = process.env.LISTEN_HOST?.trim() || '0.0.0.0';
@@ -480,11 +481,16 @@ if (process.argv[2] === 'add-user') {
 
   app.get('/api/state', (_req, res) => {
     const row = db.prepare('SELECT version,data FROM schedule WHERE id=1').get();
-    res.json(row ? { version: row.version, state: JSON.parse(row.data) } : { version: 0, state: null });
+    res.json(
+      row
+        ? { version: row.version, state: migrateScheduleState(JSON.parse(row.data)) }
+        : { version: 0, state: null },
+    );
   });
 
   app.put('/api/state', (req, res) => {
-    const { version, state } = req.body || {};
+    const { version } = req.body || {};
+    const state = migrateScheduleState(req.body?.state);
     const invalid = validateSchedule(state);
     if (!Number.isSafeInteger(version) || version < 0 || invalid) {
       return res.status(400).json({ error: invalid || 'Некорректная версия расписания' });

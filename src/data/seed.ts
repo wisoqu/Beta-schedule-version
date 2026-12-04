@@ -147,6 +147,7 @@ function buildDefaultClassrooms(): Classroom[] {
  */
 export function createInitialState(): ScheduleState {
   return {
+    schemaVersion: 2,
     meta: {
       schoolName: "Гимназия № 42",
       academicYear: "2026/2027",
@@ -194,17 +195,38 @@ export function createDemoState(): ScheduleState {
   ];
 
   const teachers: Teacher[] = [
-    { id: "t_ivanova", fullName: "Иванова М.П.", position: "Учитель математики", description: "Высшая категория, кл. рук. 5А", subjects: ["sub_math", "sub_alg", "sub_geom"] },
-    { id: "t_orlov", fullName: "Орлов К.С.", position: "Учитель алгебры и геометрии", description: "Профильная математика 9–11 кл.", subjects: ["sub_math", "sub_alg", "sub_geom"] },
-    { id: "t_petrova", fullName: "Петрова Е.В.", position: "Учитель русского языка", description: "Кл. рук. 5Б", subjects: ["sub_rus", "sub_lit"] },
-    { id: "t_belova", fullName: "Белова А.Р.", position: "Учитель словесности", description: "Старшие классы", subjects: ["sub_rus", "sub_lit"] },
-    { id: "t_smirnov", fullName: "Смирнов А.И.", position: "Учитель истории и общества", description: "Эксперт ЕГЭ", subjects: ["sub_hist", "sub_soc"] },
-    { id: "t_kuznetsova", fullName: "Кузнецова О.С.", position: "Учитель английского языка", description: "Языковая лаборатория 301", subjects: ["sub_eng"] },
-    { id: "t_volkov", fullName: "Волков Д.Н.", position: "Учитель физики и информатики", description: "Зав. лабораторией физики", subjects: ["sub_phys", "sub_inf"] },
-    { id: "t_morozova", fullName: "Морозова Т.А.", position: "Учитель биологии и химии", description: "Хим.-биол. практикум", subjects: ["sub_bio", "sub_chem", "sub_geo"] },
-    { id: "t_sokolov", fullName: "Соколов И.Г.", position: "Учитель физкультуры и ОБЗР", description: "Большой спортзал", subjects: ["sub_pe", "sub_obzr"] },
-    { id: "t_lebedeva", fullName: "Лебедева Н.К.", position: "Учитель технологии и искусств", description: "Проектные мастерские", subjects: ["sub_tech", "sub_art", "sub_mus"] },
+    { id: "t_ivanova", fullName: "Иванова М.П.", position: "Учитель математики", description: "Высшая категория, кл. рук. 5А", subjects: ["sub_math", "sub_alg", "sub_geom"], defaultClassroomId: "r_201" },
+    { id: "t_orlov", fullName: "Орлов К.С.", position: "Учитель алгебры и геометрии", description: "Профильная математика 9–11 кл.", subjects: ["sub_math", "sub_alg", "sub_geom"], defaultClassroomId: "r_209a" },
+    { id: "t_petrova", fullName: "Петрова Е.В.", position: "Учитель русского языка", description: "Кл. рук. 5Б", subjects: ["sub_rus", "sub_lit"], defaultClassroomId: "r_202" },
+    { id: "t_belova", fullName: "Белова А.Р.", position: "Учитель словесности", description: "Старшие классы", subjects: ["sub_rus", "sub_lit"], defaultClassroomId: "r_205" },
+    { id: "t_smirnov", fullName: "Смирнов А.И.", position: "Учитель истории и общества", description: "Эксперт ЕГЭ", subjects: ["sub_hist", "sub_soc"], defaultClassroomId: "r_302" },
+    { id: "t_kuznetsova", fullName: "Кузнецова О.С.", position: "Учитель английского языка", description: "Языковая лаборатория 301", subjects: ["sub_eng"], defaultClassroomId: "r_301" },
+    { id: "t_volkov", fullName: "Волков Д.Н.", position: "Учитель физики и информатики", description: "Зав. лабораторией физики", subjects: ["sub_phys", "sub_inf"], defaultClassroomId: "r_404" },
+    { id: "t_morozova", fullName: "Морозова Т.А.", position: "Учитель биологии и химии", description: "Хим.-биол. практикум", subjects: ["sub_bio", "sub_chem", "sub_geo"], defaultClassroomId: "r_401" },
+    { id: "t_sokolov", fullName: "Соколов И.Г.", position: "Учитель физкультуры и ОБЗР", description: "Большой спортзал", subjects: ["sub_pe", "sub_obzr"], defaultClassroomId: "r_119" },
+    { id: "t_lebedeva", fullName: "Лебедева Н.К.", position: "Учитель технологии и искусств", description: "Проектные мастерские", subjects: ["sub_tech", "sub_art", "sub_mus"], defaultClassroomId: "r_105" },
   ];
+
+  const defaultTeacherBySub: Record<string, string> = {
+    sub_math: "t_ivanova",
+    sub_alg: "t_orlov",
+    sub_geom: "t_orlov",
+    sub_rus: "t_petrova",
+    sub_lit: "t_belova",
+    sub_eng: "t_kuznetsova",
+    sub_hist: "t_smirnov",
+    sub_soc: "t_smirnov",
+    sub_phys: "t_volkov",
+    sub_inf: "t_volkov",
+    sub_bio: "t_morozova",
+    sub_chem: "t_morozova",
+    sub_pe: "t_sokolov",
+    sub_obzr: "t_sokolov",
+  };
+  base.subjects = base.subjects.map((s) => ({
+    ...s,
+    defaultTeacherId: defaultTeacherBySub[s.id],
+  }));
 
   // Латинский квадрат для 5 классов первой смены (индекс 0..4 в каждый слот уникален у каждого класса!)
   const firstPool = [

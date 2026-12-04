@@ -55,6 +55,8 @@ export interface Teacher {
   subjects: string[];
   position?: string;
   description?: string;
+  /** Основной закреплённый за учителем кабинет. */
+  defaultClassroomId?: string;
 }
 
 export interface Classroom {
@@ -72,6 +74,8 @@ export interface Subject {
   name: string;
   /** Короткая подпись для компактной карточки урока. */
   shortName: string;
+  /** Учитель по умолчанию для этого предмета. */
+  defaultTeacherId?: string;
 }
 
 /**
@@ -95,6 +99,7 @@ export interface Lesson {
 }
 
 export interface ScheduleState {
+  schemaVersion?: number;
   meta: {
     schoolName: string;
     academicYear: string;
