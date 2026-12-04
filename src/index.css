@@ -86,13 +86,16 @@ body,
   animation: flash-cell 1.4s ease-in-out 2;
 }
 
-/* Печать: на бумагу уходит вся неделя выбранной смены. */
+/* Печать и экспорт в PDF: строгие листы A4 в альбомной ориентации без обрезки строк. */
 @media print {
-  .application-shell { height: auto !important; overflow: visible !important; }
+  .application-shell {
+    height: auto !important;
+    overflow: visible !important;
+  }
 
   @page {
     size: A4 landscape;
-    margin: 8mm;
+    margin: 7mm 8mm;
   }
 
   html,
@@ -100,6 +103,8 @@ body,
   #root {
     background: #fff !important;
     color: #000 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
   .screen-only {
@@ -111,11 +116,23 @@ body,
   }
 
   .print-page {
+    break-after: page;
     page-break-after: always;
+    break-inside: avoid-page;
   }
 
   .print-page:last-child {
+    break-after: auto;
     page-break-after: auto;
+  }
+
+  .print-table thead {
+    display: table-header-group;
+  }
+
+  .print-row {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }
 

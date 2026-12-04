@@ -12,8 +12,10 @@ import { DictionariesModal } from "./components/DictionariesModal.tsx";
 import { BoardSettingsModal } from "./components/BoardSettingsModal.tsx";
 import { ExportModal } from "./components/ExportModal.tsx";
 import { ClassWeekModal } from "./components/ClassWeekModal.tsx";
-import { PrintBoard } from "./components/PrintBoard.tsx";
+import { PrintDocument } from "./components/PrintBoard.tsx";
+import { PrintPreviewModal } from "./components/PrintPreviewModal.tsx";
 import { ToastList } from "./components/ToastList.tsx";
+import type { PrintOptions } from "./lib/printLayout.ts";
 import { useScheduleStore } from "./store/scheduleStore.tsx";
 import { useUI } from "./store/ui.tsx";
 import { buildContext, detectConflicts, partitionConflicts } from "./lib/conflicts.ts";
@@ -41,6 +43,18 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
   const [showDictionaries, setShowDictionaries] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showExport, setShowExport] = useState(false);
+  const [showPrintPreview, setShowPrintPreview] = useState(false);
+  const [printOptions, setPrintOptions] = useState<PrintOptions>(() => ({
+    period: "week",
+    day: 0,
+    weekOffset: 0,
+    shiftFilter: state.shifts[0]?.id ?? "both",
+    viewType: "classes",
+    density: "normal",
+    maxColumnsPerSheet: 6,
+    blackAndWhite: false,
+    trimTrailingEmptySlots: true,
+  }));
 
   // Отложенный тултип (≥ 400 мс) над плашкой шаблона дня без перекрытия шапок классов (Этап 4)
   const [tplHintVisible, setTplHintVisible] = useState(false);
@@ -57,7 +71,9 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
     : (state.shifts[0]?.id ?? "");
 
   // Горячие клавиши переключения дней: ← / → и цифры 1–7 вне полей ввода (Этап 2.1)
-  const hasModalOpen = Boolean(editorTarget || showDictionaries || showSettings || showExport);
+  const hasModalOpen = Boolean(
+    editorTarget || showDictionaries || showSettings || showExport || showPrintPreview,
+  );
   useEffect(() => {
     if (section !== "schedule" || hasModalOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -155,7 +171,21 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
     [state.lessons, state.classGroups],
   );
 
-  const handlePrint = useCallback(() => window.print(), []);
+  const handlePrint = useCallback(() => {
+    setPrintOptions((prev) => ({
+      ...prev,
+      day: effectiveDay,
+      weekOffset,
+      shiftFilter: prev.shiftFilter === "both" ? "both" : activeShiftId,
+    }));
+    setShowExport(false);
+    setShowPrintPreview(true);
+  }, [effectiveDay, weekOffset, activeShiftId]);
+
+  const syncedPrintOptions = useMemo<PrintOptions>(
+    () => ({ ...printOptions, weekOffset }),
+    [printOptions, weekOffset],
+  );
 
   const dayTpl = activeTemplateForDay(state, effectiveDay);
   const dayTplStyle = getTemplateColorStyle(dayTpl?.color);
@@ -343,19 +373,21 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
         />
       ) : null}
 
+      {showPrintPreview ? (
+        <PrintPreviewModal
+          state={state}
+          options={syncedPrintOptions}
+          onChange={setPrintOptions}
+          onTriggerPrint={() => window.print()}
+          onClose={() => setShowPrintPreview(false)}
+        />
+      ) : null}
+
       <ToastList />
 
-      {/* Печатная версия: активные дни недели выбранной смены в альбомной ориентации A4 */}
+      {/* Печатная версия A4 (альбомная ориентация), 1-в-1 совпадающая с окном предпросмотра и экспорта в PDF */}
       <div className="print-only">
-        {activeDays.map((dayIdx) => (
-          <PrintBoard
-            key={dayIdx}
-            state={state}
-            day={dayIdx}
-            weekOffset={weekOffset}
-            shiftId={activeShiftId}
-          />
-        ))}
+        <PrintDocument state={state} options={syncedPrintOptions} />
       </div>
     </div>
   );
