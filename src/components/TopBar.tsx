@@ -139,7 +139,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             <button
               type="button"
               onClick={onPrint}
-              className="inline-flex items-center gap-2 rounded-xl bg-sky-700 px-3.5 py-2 text-sm font-semibold text-white shadow-xs hover:bg-sky-800"
+              className="inline-flex items-center gap-2 rounded-xl bg-sky-600 px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-sky-600/20 transition-all duration-150 hover:bg-sky-700 active:scale-[0.98]"
             >
               <Printer className="h-4 w-4" />
               {"Печать"}
@@ -193,14 +193,14 @@ export const TopBar: React.FC<TopBarProps> = ({
                   onClick={() => onDayChange(d)}
                   className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-sm font-semibold transition ${
                     active
-                      ? "bg-sky-700 text-white shadow-xs"
+                      ? "bg-slate-900 text-white shadow-sm dark:bg-sky-600"
                       : "bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
                   }`}
                 >
                   <span>{info?.short ?? d}</span>
                   <span
                     className={`text-xs font-normal ${
-                      active ? "text-sky-100" : "text-zinc-500 dark:text-zinc-400"
+                      active ? "text-slate-300 dark:text-sky-100" : "text-zinc-500 dark:text-zinc-400"
                     }`}
                   >
                     {formatDayDateBadge(dateIso)}

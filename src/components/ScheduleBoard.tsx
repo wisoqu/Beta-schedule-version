@@ -459,7 +459,7 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
           <button
             type="button"
             onClick={() => setAddingClass((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-sky-700 px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-sky-800"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm shadow-sky-600/20 transition-all duration-150 hover:bg-sky-700 active:scale-[0.98]"
           >
             <Plus size={14} />
             Добавить класс
