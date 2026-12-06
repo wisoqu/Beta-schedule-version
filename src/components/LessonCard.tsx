@@ -66,7 +66,7 @@ export const LessonCard: React.FC<LessonCardProps> = ({
       } ${dragging ? "opacity-35 ring-2 ring-sky-400" : ""} ${
         dimmed
           ? "opacity-30 saturate-50"
-          : "hover:border-zinc-400 hover:shadow-sm dark:hover:border-zinc-500"
+          : "transition-all duration-150 hover:-translate-y-px hover:border-slate-300 hover:shadow-md dark:hover:border-zinc-500"
       } ${className}`}
     >
       <GripVertical
