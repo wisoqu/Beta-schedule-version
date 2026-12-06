@@ -31,7 +31,18 @@ import {
   getVisibleSlotCountForClassDay,
 } from "../src/lib/classSlots.ts";
 import { ensureTemplates } from "../src/lib/templates.ts";
-import { buildPrintSheets, chunkColumnsUniformly, compactTeacherName } from "../src/lib/printLayout.ts";
+import {
+  buildPrintSheets,
+  chunkColumnsUniformly,
+  compactTeacherName,
+  formatPrintRange,
+  formatPrintTime,
+  formatRuDayMonth,
+  photoTitleForSheet,
+  shiftShortName,
+} from "../src/lib/printLayout.ts";
+import { gradeTitle, groupClassesByGrade } from "../src/lib/parallelBlocks.ts";
+import { effectiveSlotsForDay } from "../src/lib/templates.ts";
 import { CURRENT_SCHEMA_VERSION, migrateScheduleState } from "../shared/migrate.mjs";
 import type { Lesson, ScheduleState } from "../src/types.ts";
 
@@ -640,6 +651,156 @@ step("Этап 5: генератор печатных листов поддер�
     trimTrailingEmptySlots: true,
   });
   assert.ok(roomSheets.length >= 1 && roomSheets[0]!.columns[0]?.title.startsWith("Каб. "));
+});
+
+step("Лист как на фото: состав первой смены (5, 7, 9, 10, 11 параллели, 23 класса) и группировка в блоки", () => {
+  const demo = createDemoState();
+  const first = demo.classGroups.filter((c) => c.shiftId === "first").sort((a, b) => a.order - b.order);
+  assert.deepEqual(
+    first.map((c) => c.name),
+    [
+      "5А", "5Б", "5В", "5Г", "5Д",
+      "7А", "7Б", "7В", "7Г",
+      "9А", "9Б", "9В", "9Г", "9Д",
+      "10Ае/н", "10Агум", "10Б", "10В", "10Г",
+      "11А", "11Б", "11В", "11Г",
+    ],
+  );
+  const second = demo.classGroups.filter((c) => c.shiftId === "second");
+  assert.deepEqual(second.map((c) => c.name), ["6А", "6Б", "6В", "6Г", "8А", "8Б", "8В", "8Г"]);
+
+  const blocks = groupClassesByGrade(first);
+  assert.deepEqual(blocks.map((b) => b.grade), ["5", "7", "9", "10", "11"]);
+  assert.deepEqual(blocks.map((b) => b.title), [
+    "5-е классы", "7-е классы", "9-е классы", "10-е классы", "11-е классы",
+  ]);
+  assert.deepEqual(blocks.map((b) => b.classes.length), [5, 4, 5, 5, 4]);
+  assert.deepEqual(blocks[3]?.classes.map((c) => c.name), ["10Ае/н", "10Агум", "10Б", "10В", "10Г"]);
+  assert.equal(gradeTitle("5"), "5-е классы");
+  assert.equal(gradeTitle("11"), "11-е классы");
+  assert.equal(gradeTitle(""), "Без параллели");
+
+  // Число уроков как на фото: 5/7/10 — 7 уроков, 9/11 — 6 уроков.
+  for (const cg of first) {
+    const expected = cg.name.startsWith("9") || cg.name.startsWith("11") ? 6 : 7;
+    assert.equal(demo.classDaySlotCounts?.[`${cg.id}|0`], expected, cg.name);
+  }
+});
+
+step("Лист как на фото: звонки понедельника 8.00-8.40 … 13.10-13.50 и заголовок листа", () => {
+  const demo = createDemoState();
+  assert.equal(demo.dayTemplates?.["0"], "tpl_monday", "понедельник должен использовать шаблон понедельника");
+  const mondaySlots = effectiveSlotsForDay(demo, 0)
+    .filter((s) => s.shiftId === "first")
+    .sort((a, b) => a.position - b.position);
+  assert.deepEqual(
+    mondaySlots.map((s) => `${s.start}-${s.end}`),
+    ["08:00-08:40", "08:50-09:30", "09:45-10:25", "10:40-11:20", "11:40-12:20", "12:25-13:05", "13:10-13:50"],
+  );
+  assert.equal(mondaySlots[0]?.label, "Разговоры о важном");
+
+  assert.equal(formatPrintTime("08:00"), "8.00");
+  assert.equal(formatPrintTime("13:10"), "13.10");
+  assert.equal(formatPrintRange("08:00", "08:40"), "8.00-8.40");
+  assert.equal(formatPrintRange("12:25", "13:05"), "12.25-13.05");
+  assert.equal(formatRuDayMonth("2026-12-07"), "7 декабря");
+  assert.equal(formatRuDayMonth("2026-01-01"), "1 января");
+  assert.equal(shiftShortName("Первая смена", "first"), "1 смены");
+  assert.equal(shiftShortName("Вторая смена", "second"), "2 смены");
+  assert.equal(
+    photoTitleForSheet({ shiftName: "Первая смена", shiftId: "first", dayName: "Понедельник", dateIso: "2026-12-07" }),
+    "Расписание уроков 1 смены на понедельник, 7 декабря",
+  );
+});
+
+step("Лист как на фото: вся первая смена — один лист блоками по параллелям (предмет + кабинет, прочерк, классный час в ячейке)", () => {
+  const demo = createDemoState();
+  const sheets = buildPrintSheets(demo, {
+    period: "day",
+    day: 0,
+    weekOffset: 0,
+    shiftFilter: "first",
+    viewType: "classes",
+    density: "normal",
+    maxColumnsPerSheet: 6,
+    blackAndWhite: false,
+    trimTrailingEmptySlots: true,
+  });
+  assert.equal(sheets.length, 1, "вся первая смена должна помещаться на один лист");
+  const sheet = sheets[0]!;
+  assert.ok(
+    sheet.photoTitle?.startsWith("Расписание уроков 1 смены на понедельник, "),
+    `заголовок как на фото, получено: ${sheet.photoTitle}`,
+  );
+  assert.match(sheet.photoTitle ?? "", / \d+ (января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)$/);
+  assert.equal(sheet.shiftShortName, "1 смены");
+  assert.ok(sheet.blocks, "лист должен содержать блоки по параллелям");
+  assert.deepEqual(sheet.blocks!.map((b) => b.grade), ["5", "7", "9", "10", "11"]);
+  assert.deepEqual(sheet.blocks!.map((b) => b.columns.length), [5, 4, 5, 5, 4]);
+  // Все 23 класса смены присутствуют на листе.
+  assert.equal(sheet.blocks!.reduce((acc, b) => acc + b.columns.length, 0), 23);
+  assert.equal(sheet.columns.length, 23);
+
+  // Блок 5-й параллели: 6 строк на понедельник (совмещёнка на 6-м уроке, 7-й пустой отсечён).
+  const block5 = sheet.blocks!.find((b) => b.grade === "5")!;
+  assert.equal(block5.rows.length, 6);
+  assert.equal(block5.rows[0]?.start, "08:00");
+  assert.equal(block5.rows[0]?.end, "08:40");
+  assert.equal(block5.rows[5]?.start, "12:25");
+  assert.equal(block5.rows[5]?.end, "13:05");
+
+  // Ячейка с уроком: короткое название предмета + номер кабинета без «к.», без педагога.
+  const lessonCell = block5.rows[1]?.cells["c_5a"];
+  assert.ok(lessonCell && !lessonCell.empty, "у 5А на 2-м уроке должен быть урок");
+  assert.ok(lessonCell.primaryText.length > 0);
+  assert.ok(lessonCell.badgeText && !lessonCell.badgeText.startsWith("к."), "кабинет без префикса «к.»");
+  assert.equal(lessonCell.secondaryText, undefined, "педагог на листе как на фото не печатается");
+
+  // Пустая ячейка без подписи слота — прочерк «—» (у 5В нет урока на 6-м уроке понедельника).
+  const emptyCell = block5.rows[5]?.cells["c_5v"];
+  assert.ok(emptyCell && emptyCell.empty, "пустая ячейка должна быть пустой");
+  assert.equal(emptyCell.primaryText, "—");
+
+  // Пустой 1-й урок понедельника — «Разговоры о важном» в ячейке, как на фото.
+  // В демо у всех классов есть урок на 1-м слоте, поэтому убираем урок 5В на понедельник, чтобы проверить классный час.
+  const withoutFirstLesson = structuredClone(demo);
+  withoutFirstLesson.lessons = withoutFirstLesson.lessons.filter(
+    (l) => !(l.classGroupId === "c_5v" && l.day === 0 && l.slotId === "s1_1"),
+  );
+  const sheetsNoFirst = buildPrintSheets(withoutFirstLesson, {
+    period: "day",
+    day: 0,
+    weekOffset: 0,
+    shiftFilter: "first",
+    viewType: "classes",
+    density: "normal",
+    maxColumnsPerSheet: 6,
+    blackAndWhite: false,
+    trimTrailingEmptySlots: true,
+  });
+  const block5NoFirst = sheetsNoFirst[0]!.blocks!.find((b) => b.grade === "5")!;
+  const classHourCell = block5NoFirst.rows[0]?.cells["c_5v"];
+  assert.ok(classHourCell && !classHourCell.empty, "классный час должен печататься в ячейке");
+  assert.equal(classHourCell.primaryText, "Разговоры о важном");
+});
+
+step("Лист как на фото: вторая смена — один лист блоками 6 и 8 параллелей", () => {
+  const demo = createDemoState();
+  const sheets = buildPrintSheets(demo, {
+    period: "day",
+    day: 0,
+    weekOffset: 0,
+    shiftFilter: "second",
+    viewType: "classes",
+    density: "compact",
+    maxColumnsPerSheet: 6,
+    blackAndWhite: true,
+    trimTrailingEmptySlots: true,
+  });
+  assert.equal(sheets.length, 1);
+  assert.deepEqual(sheets[0]?.blocks?.map((b) => b.grade), ["6", "8"]);
+  assert.deepEqual(sheets[0]?.blocks?.map((b) => b.columns.length), [4, 4]);
+  assert.ok(sheets[0]?.photoTitle?.includes("2 смены"));
 });
 
 console.log(`\nВсего проверок пройдено: ${passed}\n`);

@@ -34,12 +34,12 @@ const DEFAULT_SLOTS: LessonSlot[] = [
 
 const MONDAY_SLOTS: LessonSlot[] = [
   { id: "s1_1", shiftId: "first", position: 1, start: "08:00", end: "08:40", label: "Разговоры о важном" },
-  { id: "s1_2", shiftId: "first", position: 2, start: "08:50", end: "09:35" },
-  { id: "s1_3", shiftId: "first", position: 3, start: "09:50", end: "10:35" },
-  { id: "s1_4", shiftId: "first", position: 4, start: "10:50", end: "11:35" },
-  { id: "s1_5", shiftId: "first", position: 5, start: "11:50", end: "12:35" },
-  { id: "s1_6", shiftId: "first", position: 6, start: "12:45", end: "13:30" },
-  { id: "s1_7", shiftId: "first", position: 7, start: "13:40", end: "14:25" },
+  { id: "s1_2", shiftId: "first", position: 2, start: "08:50", end: "09:30" },
+  { id: "s1_3", shiftId: "first", position: 3, start: "09:45", end: "10:25" },
+  { id: "s1_4", shiftId: "first", position: 4, start: "10:40", end: "11:20" },
+  { id: "s1_5", shiftId: "first", position: 5, start: "11:40", end: "12:20" },
+  { id: "s1_6", shiftId: "first", position: 6, start: "12:25", end: "13:05" },
+  { id: "s1_7", shiftId: "first", position: 7, start: "13:10", end: "13:50" },
   { id: "s2_1", shiftId: "second", position: 1, start: "13:15", end: "14:00" },
   { id: "s2_2", shiftId: "second", position: 2, start: "14:10", end: "14:55" },
   { id: "s2_3", shiftId: "second", position: 3, start: "15:05", end: "15:50" },
@@ -75,7 +75,7 @@ function buildDefaultTemplates(): BellTemplate[] {
     {
       id: "tpl_monday",
       name: "Понедельник (с классным часом)",
-      description: "Первый слот 08:00–08:40 под «Разговоры о важном», далее уроки по 45 минут.",
+      description: "Первый слот 08:00–08:40 под «Разговоры о важном», далее уроки по 40 минут: 08:50–09:30, 09:45–10:25, 10:40–11:20, 11:40–12:20, 12:25–13:05, 13:10–13:50.",
       slots: structuredClone(MONDAY_SLOTS),
     },
     {
@@ -177,7 +177,7 @@ export function createInitialState(): ScheduleState {
     },
     templates: buildDefaultTemplates(),
     dayTemplates: {
-      "0": "tpl_standard",
+      "0": "tpl_monday",
       "1": "tpl_standard",
       "2": "tpl_standard",
       "3": "tpl_standard",
@@ -196,9 +196,10 @@ export function createInitialState(): ScheduleState {
 
 /**
  * Демонстрационное расписание среднего и старшего звена (5–11 классы, 2 смены, без начальной школы).
- * Первая смена: 5А, 5Б, 9А, 10А, 11А. Вторая смена: 6А, 7А, 8А.
- * Все уроки разведены по времени без случайных коллизий, кроме одной намеренной демонстрационной
- * пары накладок (понедельник, 1 урок у 5А и 5Б) и одной совмещёнки (физкультура 5А + 5Б).
+ * Первая смена (как на бумажном листе): 5А–5Д, 7А–7Г, 9А–9Д, 10Ае/н, 10Агум, 10Б, 10В, 10Г, 11А–11Г (23 класса).
+ * Вторая смена: 6А–6Г, 8А–8Г (8 классов).
+ * Все уроки разведены по времени без случайных коллизий, кроме намеренных демонстрационных
+ * пар накладок (понедельник, 1 урок у 5А и 5Б; вторник, 2 урок у 9А и 10Б) и одной совмещёнки (физкультура 5А + 5Б).
  */
 export function createDemoState(): ScheduleState {
   const base = createInitialState();
@@ -206,12 +207,35 @@ export function createDemoState(): ScheduleState {
   const classGroups: ClassGroup[] = [
     { id: "c_5a", name: "5А", shiftId: "first", order: 0, description: "Общеобразовательный" },
     { id: "c_5b", name: "5Б", shiftId: "first", order: 1, description: "Гуманитарный уклон" },
-    { id: "c_9a", name: "9А", shiftId: "first", order: 2, description: "Подготовка к ОГЭ" },
-    { id: "c_10a", name: "10А", shiftId: "first", order: 3, description: "Технологический профиль" },
-    { id: "c_11a", name: "11А", shiftId: "first", order: 4, description: "Выпускной класс (ЕГЭ)" },
-    { id: "c_6a", name: "6А", shiftId: "second", order: 5, description: "Вторая смена" },
-    { id: "c_7a", name: "7А", shiftId: "second", order: 6, description: "Вторая смена" },
-    { id: "c_8a", name: "8А", shiftId: "second", order: 7, description: "Естественно-научный" },
+    { id: "c_5v", name: "5В", shiftId: "first", order: 2, description: "Вторая смена" },
+    { id: "c_5g", name: "5Г", shiftId: "first", order: 3, description: "Вторая смена" },
+    { id: "c_5d", name: "5Д", shiftId: "first", order: 4, description: "Вторая смена" },
+    { id: "c_7a", name: "7А", shiftId: "first", order: 5, description: "Вторая смена" },
+    { id: "c_7b", name: "7Б", shiftId: "first", order: 6, description: "Вторая смена" },
+    { id: "c_7v", name: "7В", shiftId: "first", order: 7, description: "Вторая смена" },
+    { id: "c_7g", name: "7Г", shiftId: "first", order: 8, description: "Вторая смена" },
+    { id: "c_9a", name: "9А", shiftId: "first", order: 9, description: "Подготовка к ОГЭ" },
+    { id: "c_9b", name: "9Б", shiftId: "first", order: 10, description: "Подготовка к ОГЭ" },
+    { id: "c_9v", name: "9В", shiftId: "first", order: 11, description: "Подготовка к ОГЭ" },
+    { id: "c_9g", name: "9Г", shiftId: "first", order: 12, description: "Подготовка к ОГЭ" },
+    { id: "c_9d", name: "9Д", shiftId: "first", order: 13, description: "Подготовка к ОГЭ" },
+    { id: "c_10ae", name: "10Ае/н", shiftId: "first", order: 14, description: "Естественно-научный профиль" },
+    { id: "c_10ag", name: "10Агум", shiftId: "first", order: 15, description: "Гуманитарный профиль" },
+    { id: "c_10b", name: "10Б", shiftId: "first", order: 16, description: "Технологический профиль" },
+    { id: "c_10v", name: "10В", shiftId: "first", order: 17, description: "Социально-экономический профиль" },
+    { id: "c_10g", name: "10Г", shiftId: "first", order: 18, description: "Универсальный профиль" },
+    { id: "c_11a", name: "11А", shiftId: "first", order: 19, description: "Выпускной класс (ЕГЭ)" },
+    { id: "c_11b", name: "11Б", shiftId: "first", order: 20, description: "Выпускной класс (ЕГЭ)" },
+    { id: "c_11v", name: "11В", shiftId: "first", order: 21, description: "Выпускной класс (ЕГЭ)" },
+    { id: "c_11g", name: "11Г", shiftId: "first", order: 22, description: "Выпускной класс (ЕГЭ)" },
+    { id: "c_6a", name: "6А", shiftId: "second", order: 23, description: "Вторая смена" },
+    { id: "c_6b", name: "6Б", shiftId: "second", order: 24, description: "Вторая смена" },
+    { id: "c_6v", name: "6В", shiftId: "second", order: 25, description: "Вторая смена" },
+    { id: "c_6g", name: "6Г", shiftId: "second", order: 26, description: "Вторая смена" },
+    { id: "c_8a", name: "8А", shiftId: "second", order: 27, description: "Естественно-научный" },
+    { id: "c_8b", name: "8Б", shiftId: "second", order: 28, description: "Вторая смена" },
+    { id: "c_8v", name: "8В", shiftId: "second", order: 29, description: "Вторая смена" },
+    { id: "c_8g", name: "8Г", shiftId: "second", order: 30, description: "Вторая смена" },
   ];
 
   const teachers: Teacher[] = [
@@ -225,6 +249,20 @@ export function createDemoState(): ScheduleState {
     { id: "t_morozova", fullName: "Морозова Т.А.", position: "Учитель биологии и химии", description: "Хим.-биол. практикум", subjects: ["sub_bio", "sub_chem", "sub_geo"], defaultClassroomId: "r_401" },
     { id: "t_sokolov", fullName: "Соколов И.Г.", position: "Учитель физкультуры и ОБЗР", description: "Большой спортзал", subjects: ["sub_pe", "sub_obzr"], defaultClassroomId: "r_119" },
     { id: "t_lebedeva", fullName: "Лебедева Н.К.", position: "Учитель технологии и искусств", description: "Проектные мастерские", subjects: ["sub_tech", "sub_art", "sub_mus"], defaultClassroomId: "r_105" },
+    { id: "t_gromov", fullName: "Громов П.С.", position: "Учитель математики", description: "Алгебра и начала анализа", subjects: ["sub_math", "sub_alg"], defaultClassroomId: "r_203" },
+    { id: "t_zhukova", fullName: "Жукова Л.В.", position: "Учитель русского языка", description: "Словесность", subjects: ["sub_rus", "sub_lit"], defaultClassroomId: "r_204" },
+    { id: "t_egorova", fullName: "Егорова Н.Д.", position: "Учитель английского языка", description: "Языковая лаборатория", subjects: ["sub_eng"], defaultClassroomId: "r_302" },
+    { id: "t_kovalev", fullName: "Ковалёв В.М.", position: "Учитель истории", description: "История и обществознание", subjects: ["sub_hist", "sub_soc"], defaultClassroomId: "r_303" },
+    { id: "t_lebedev", fullName: "Лебедев А.О.", position: "Учитель физики", description: "Лаборатория физики", subjects: ["sub_phys"], defaultClassroomId: "r_407" },
+    { id: "t_nikolaeva", fullName: "Николаева С.Г.", position: "Учитель химии", description: "Хим.-биол. практикум", subjects: ["sub_chem", "sub_bio"], defaultClassroomId: "r_402" },
+    { id: "t_frolov", fullName: "Фролов Д.И.", position: "Учитель информатики", description: "Кабинет информатики", subjects: ["sub_inf"], defaultClassroomId: "r_408" },
+    { id: "t_sheveleva", fullName: "Шевелина И.А.", position: "Учитель биологии", description: "Биология и география", subjects: ["sub_bio", "sub_geo"], defaultClassroomId: "r_403" },
+    { id: "t_cherkasov", fullName: "Черкасов М.Л.", position: "Учитель географии", description: "География", subjects: ["sub_geo"], defaultClassroomId: "r_304" },
+    { id: "t_aksenova", fullName: "Аксенова О.Н.", position: "Учитель обществознания", description: "Обществознание", subjects: ["sub_soc"], defaultClassroomId: "r_305" },
+    { id: "t_vlasov", fullName: "Власов Е.К.", position: "Учитель технологии", description: "Проектные мастерские", subjects: ["sub_tech"], defaultClassroomId: "r_106" },
+    { id: "t_mironova", fullName: "Миронова К.В.", position: "Учитель ИЗО и музыки", description: "Искусства", subjects: ["sub_art", "sub_mus"], defaultClassroomId: "r_107" },
+    { id: "t_baranov", fullName: "Баранов Р.Ю.", position: "Учитель физкультуры", description: "Малый спортзал", subjects: ["sub_pe"], defaultClassroomId: "r_120" },
+    { id: "t_sorokina", fullName: "Сорокина Д.П.", position: "Учитель ОБЗР", description: "ОБЗР", subjects: ["sub_obzr"], defaultClassroomId: "r_108" },
   ];
 
   const defaultTeacherBySub: Record<string, string> = {
@@ -248,25 +286,31 @@ export function createDemoState(): ScheduleState {
     defaultTeacherId: defaultTeacherBySub[s.id],
   }));
 
-  // Латинский квадрат для 5 классов первой смены (индекс 0..4 в каждый слот уникален у каждого класса!)
-  const firstPool = [
-    { sub: "sub_math", teacher: "t_ivanova", room: "r_201" },
-    { sub: "sub_rus", teacher: "t_petrova", room: "r_202" },
-    { sub: "sub_eng", teacher: "t_kuznetsova", room: "r_301" },
-    { sub: "sub_hist", teacher: "t_smirnov", room: "r_302" },
-    { sub: "sub_phys", teacher: "t_volkov", room: "r_404" },
-    { sub: "sub_bio", teacher: "t_morozova", room: "r_401" },
+  // Пул уроков для первой смены: 24 уникальных педагога и 24 уникальных кабинета,
+  // чтобы 23 класса первой смены в каждый слот получали разные педагога и кабинеты (без случайных накладок).
+  const firstRoomIds = [
+    "r_201", "r_202", "r_203", "r_204", "r_205", "r_206", "r_207", "r_208", "r_209", "r_209a",
+    "r_301", "r_302", "r_303", "r_304", "r_305", "r_306", "r_307", "r_308", "r_309",
+    "r_401", "r_402", "r_403", "r_404", "r_405",
   ];
+  const firstSubjects = [
+    "sub_math", "sub_rus", "sub_eng", "sub_hist", "sub_phys", "sub_bio",
+    "sub_alg", "sub_lit", "sub_geom", "sub_soc", "sub_geo", "sub_chem",
+    "sub_inf", "sub_pe", "sub_tech", "sub_art", "sub_mus", "sub_obzr",
+  ];
+  const firstPool = teachers.slice(0, 24).map((t, i) => ({
+    sub: firstSubjects[i % firstSubjects.length]!,
+    teacher: t.id,
+    room: firstRoomIds[i % firstRoomIds.length]!,
+  }));
 
-  // Латинский квадрат для 3 классов второй смены (слоты s2_1..s2_5 пересекаются с s1_6..s1_7 только на s2_1/s2_2,
-  // а первая смена в демо занимает s1_1..s1_5, кроме совмещёнки у Соколова на s1_6 — поэтому во второй смене на s2_1 Соколова нет)
-  const secondPool = [
-    { sub: "sub_alg", teacher: "t_orlov", room: "r_209a" },
-    { sub: "sub_lit", teacher: "t_belova", room: "r_205" },
-    { sub: "sub_chem", teacher: "t_morozova", room: "r_405" },
-    { sub: "sub_inf", teacher: "t_volkov", room: "r_406" },
-    { sub: "sub_soc", teacher: "t_smirnov", room: "r_305" },
-  ];
+  // Пул для второй смены: 10 уникальных педагогов и кабинетов для 8 классов.
+  const secondRoomIds = ["r_206", "r_207", "r_208", "r_209", "r_209a", "r_306", "r_307", "r_308", "r_406", "r_407"];
+  const secondPool = teachers.slice(0, 10).map((t, i) => ({
+    sub: firstSubjects[(i + 6) % firstSubjects.length]!,
+    teacher: t.id,
+    room: secondRoomIds[i % secondRoomIds.length]!,
+  }));
 
   const firstClasses = classGroups.filter((c) => c.shiftId === "first");
   const secondClasses = classGroups.filter((c) => c.shiftId === "second");
@@ -348,7 +392,7 @@ export function createDemoState(): ScheduleState {
     conflictTarget.classroomId = conflictSource.classroomId;
   }
   const conflictTargetTue = lessons.find((l) => l.classGroupId === "c_9a" && l.day === 1 && l.slotId === "s1_2");
-  const conflictSourceTue = lessons.find((l) => l.classGroupId === "c_10a" && l.day === 1 && l.slotId === "s1_2");
+  const conflictSourceTue = lessons.find((l) => l.classGroupId === "c_10b" && l.day === 1 && l.slotId === "s1_2");
   if (conflictTargetTue && conflictSourceTue) {
     conflictTargetTue.subjectId = conflictSourceTue.subjectId;
     conflictTargetTue.teacherId = conflictSourceTue.teacherId;
@@ -357,7 +401,10 @@ export function createDemoState(): ScheduleState {
 
   const classDaySlotCounts: Record<string, number> = {};
   for (let d = 0; d < 5; d += 1) {
-    for (const cg of firstClasses) classDaySlotCounts[`${cg.id}|${d}`] = 7;
+    for (const cg of firstClasses) {
+      // Как на фото: 5, 7 и 10 параллели — 7 уроков, 9 и 11 параллели — 6 уроков.
+      classDaySlotCounts[`${cg.id}|${d}`] = cg.name.startsWith("9") || cg.name.startsWith("11") ? 6 : 7;
+    }
     for (const cg of secondClasses) classDaySlotCounts[`${cg.id}|${d}`] = 6;
   }
 

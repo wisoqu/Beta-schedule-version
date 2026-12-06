@@ -181,6 +181,12 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
               aria-label="Максимум колонок на один лист A4"
               className={selectClass}
               value={options.maxColumnsPerSheet}
+              disabled={options.viewType === "classes"}
+              title={
+                options.viewType === "classes"
+                  ? "Для вида «По классам» лист строится блоками по параллелям на одном листе — как на бумажном листе"
+                  : undefined
+              }
               onChange={(e) => patch({ maxColumnsPerSheet: Number(e.target.value) })}
             >
               <option value={5}>до 5 колонок</option>
@@ -189,6 +195,11 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
               <option value={8}>до 8 колонок</option>
             </select>
           </label>
+          {options.viewType === "classes" ? (
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+              Вид «По классам» печатается блоками по параллелям на одном листе — как на бумажном листе.
+            </span>
+          ) : null}
 
           <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-zinc-700 dark:text-zinc-300">
             <input
