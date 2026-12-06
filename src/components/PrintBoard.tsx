@@ -1,7 +1,12 @@
 import React, { useMemo } from "react";
 import type { ScheduleState } from "../types.ts";
 import { useUI } from "../store/ui.tsx";
-import { buildPrintSheets, type PrintOptions, type PrintSheet } from "../lib/printLayout.ts";
+import {
+  buildPrintSheets,
+  formatPrintRange,
+  type PrintOptions,
+  type PrintSheet,
+} from "../lib/printLayout.ts";
 
 interface PrintSheetViewProps {
   schoolName: string;
@@ -17,6 +22,7 @@ interface PrintSheetViewProps {
 /**
  * Единая разметка одного листа A4 (альбомная ориентация), используемая 1-в-1
  * как в диалоге предпросмотра на экране, так и при физической печати / сохранении в PDF.
+ * Вид «По классам» печатается блоками по параллелям на одном листе — как на бумажном листе.
  */
 export const PrintSheetView: React.FC<PrintSheetViewProps> = ({
   schoolName,
@@ -32,6 +38,136 @@ export const PrintSheetView: React.FC<PrintSheetViewProps> = ({
   const cellPad = isCompact ? "px-1 py-0.5" : "px-1.5 py-1";
   const baseFont = isCompact ? "text-[9px] leading-tight" : "text-[10px] leading-snug";
   const headerBg = blackAndWhite ? "bg-white" : "bg-zinc-100";
+
+  // Лист «как на фото»: блоки по параллелям (вид «По классам»).
+  if (sheet.blocks && sheet.blocks.length > 0) {
+    const photoCellPad = isCompact ? "px-1 py-0.5" : "px-1 py-0.5";
+    const photoFont = isCompact ? "text-[8.5px] leading-tight" : "text-[9px] leading-snug";
+    return (
+      <section
+        className={`print-page font-sans text-black ${
+          previewMode
+            ? "mx-auto w-full max-w-[1080px] rounded-xl border border-zinc-300 bg-white p-5 shadow-md"
+            : "bg-white"
+        }`}
+      >
+        {/* Заголовок как на фото: по центру, без шапки школы */}
+        <header className="mb-2 text-center">
+          <h1 className="text-sm font-extrabold tracking-tight text-black sm:text-base">
+            {sheet.photoTitle ?? `Расписание уроков ${sheet.shiftName} на ${sheet.dayName}, ${sheet.dateFormatted}`}
+          </h1>
+          <p className="mt-0.5 text-[9px] font-medium text-zinc-600">
+            {schoolName} · Уч. год {academicYear} · Лист {sheet.sheetNumber} из {sheet.totalSheets}
+            {sheet.templateName ? ` · ${sheet.templateName}` : ""}
+            {sheet.chunkLabel ? ` · ${sheet.chunkLabel}` : ""}
+          </p>
+        </header>
+
+        {/* Блоки по параллелям в две колонки, как на бумажном листе */}
+        <div className="grid grid-cols-2 gap-2">
+          {sheet.blocks.map((block) => {
+            const timeWidthPct = "16%";
+            const classWidthPct =
+              block.columns.length > 0 ? `${(84 / block.columns.length).toFixed(2)}%` : "auto";
+            return (
+              <table
+                key={block.grade || "nog"}
+                className={`print-table w-full table-fixed border-collapse border border-black ${photoFont}`}
+              >
+                <colgroup>
+                  <col style={{ width: timeWidthPct }} />
+                  {block.columns.map((col) => (
+                    <col key={col.id} style={{ width: classWidthPct }} />
+                  ))}
+                </colgroup>
+                <thead>
+                  <tr className={headerBg}>
+                    <th className={`border border-black ${photoCellPad}`} aria-label="Номер и звонок" />
+                    {block.columns.map((col) => (
+                      <th
+                        key={col.id}
+                        className={`border border-black ${photoCellPad} text-center font-extrabold break-words`}
+                      >
+                        {col.title}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {block.rows.map((row) => (
+                    <tr key={row.slotId} className="print-row break-inside-avoid">
+                      <td className={`border border-black ${photoCellPad} text-center align-middle`}>
+                        <div className="font-mono text-[9px] font-extrabold leading-none">{row.position}</div>
+                        <div className="mt-0.5 font-mono text-[8px] leading-none">{formatPrintRange(row.start, row.end)}</div>
+                      </td>
+                      {block.columns.map((col) => {
+                        const cell = row.cells[col.id];
+                        if (!cell || cell.empty) {
+                          return (
+                            <td
+                              key={col.id}
+                              className={`border border-black ${photoCellPad} text-center align-middle text-zinc-500`}
+                            >
+                              {cell?.primaryText || "—"}
+                            </td>
+                          );
+                        }
+                        const cellTone =
+                          !blackAndWhite && cell.accentTone === "changed"
+                            ? "bg-amber-50/70"
+                            : !blackAndWhite && cell.accentTone === "merged"
+                              ? "bg-sky-50/50"
+                              : "";
+                        return (
+                          <td
+                            key={col.id}
+                            className={`border border-black ${photoCellPad} align-top break-words ${cellTone}`}
+                          >
+                            {cell.cancelled ? (
+                              <div className="font-bold uppercase text-zinc-600 line-through break-words">
+                                {cell.primaryText} — ОТМЕНЕНО
+                              </div>
+                            ) : (
+                              <div className="flex flex-col gap-0.5">
+                                <div className="flex flex-wrap items-baseline justify-between gap-x-1 gap-y-0.5">
+                                  <span className="font-bold text-black break-words">{cell.primaryText}</span>
+                                  {cell.badgeText ? (
+                                    <span className="shrink-0 font-mono text-[8.5px] font-bold text-black">
+                                      {cell.badgeText}
+                                    </span>
+                                  ) : null}
+                                </div>
+                                {cell.overridden ? (
+                                  <div className="text-[7.5px] font-bold uppercase tracking-tight text-black">
+                                    Замена на дату
+                                  </div>
+                                ) : null}
+                                {cell.noteText ? (
+                                  <div className="text-[7.5px] italic text-zinc-700 break-words">{cell.noteText}</div>
+                                ) : null}
+                              </div>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            );
+          })}
+        </div>
+
+        {/* Подвал листа */}
+        <footer className="mt-2.5 flex items-center justify-between gap-4 text-[9.5px] text-zinc-800">
+          <span>Заместитель директора по УВР: ____________________ / ________________ /</span>
+          <span>
+            Утверждаю: Директор ____________________ · Стр. {sheet.sheetNumber} / {sheet.totalSheets}
+          </span>
+        </footer>
+      </section>
+    );
+  }
 
   // Равномерная ширина всех предметных колонок на листе
   const colWidthPct = sheet.columns.length > 0 ? `${(88 / sheet.columns.length).toFixed(2)}%` : "auto";

@@ -4,6 +4,7 @@ import { activeTemplateForDay, effectiveSlotsForDay } from "./templates.ts";
 import { ALL_DAYS, getActiveDays } from "./bells.ts";
 import { getVisibleSlotCountForClassDay } from "./classSlots.ts";
 import { sortClassroomsNaturally } from "./dictionaries.ts";
+import { groupClassesByGrade } from "./parallelBlocks.ts";
 import type { ScheduleState } from "../types.ts";
 
 export type PrintPeriod = "day" | "week";
@@ -55,6 +56,14 @@ export interface PrintRow {
   cells: Record<string, PrintCell>;
 }
 
+/** Один блок листа «как на фото»: все классы одной параллели со своими строками уроков. */
+export interface PrintBlock {
+  grade: string;
+  title: string;
+  columns: PrintColumn[];
+  rows: PrintRow[];
+}
+
 export interface PrintSheet {
   sheetNumber: number;
   totalSheets: number;
@@ -68,6 +77,12 @@ export interface PrintSheet {
   chunkLabel?: string;
   columns: PrintColumn[];
   rows: PrintRow[];
+  /** Блоки по параллелям для вида «По классам» (лист как на фото). Для других разрезов отсутствует. */
+  blocks?: PrintBlock[];
+  /** Заголовок листа как на фото: «Расписание уроков 1 смены на понедельник, 7 декабря». */
+  photoTitle?: string;
+  /** Короткое название смены для заголовка: «1 смены» / «2 смены». */
+  shiftShortName?: string;
 }
 
 /**
@@ -102,6 +117,52 @@ export function formatRuDate(iso: string): string {
   const parts = iso.split("-");
   if (parts.length !== 3) return iso;
   return `${parts[2]}.${parts[1]}.${parts[0]}`;
+}
+
+const RU_MONTHS_GENITIVE = [
+  "января", "февраля", "марта", "апреля", "мая", "июня",
+  "июля", "августа", "сентября", "октября", "ноября", "декабря",
+];
+
+/** Дата как на фото: «7 декабря» (день без ведущего нуля + месяц родительным падежом). */
+export function formatRuDayMonth(iso: string): string {
+  const parts = iso.split("-").map(Number);
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return iso;
+  const [, m, d] = parts as [number, number, number];
+  const month = RU_MONTHS_GENITIVE[(m ?? 1) - 1] ?? "";
+  return `${d} ${month}`;
+}
+
+/** Время как на фото: «8.00» из «08:00» (точка, без ведущего нуля у часов). */
+export function formatPrintTime(time: string): string {
+  const m = time.trim().match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return time;
+  return `${Number(m[1])}.${m[2]}`;
+}
+
+/** Диапазон звонка как на фото: «8.00-8.40». */
+export function formatPrintRange(start: string, end: string): string {
+  return `${formatPrintTime(start)}-${formatPrintTime(end)}`;
+}
+
+/** Короткое название смены для заголовка листа: «1 смены» / «2 смены». */
+export function shiftShortName(shiftName: string, shiftId?: string): string {
+  const name = shiftName.trim().toLowerCase();
+  if (name.includes("перв") || shiftId === "first") return "1 смены";
+  if (name.includes("втор") || shiftId === "second") return "2 смены";
+  return shiftName;
+}
+
+/** Заголовок листа как на фото: «Расписание уроков 1 смены на понедельник, 7 декабря». */
+export function photoTitleForSheet(params: {
+  shiftName: string;
+  shiftId: string;
+  dayName: string;
+  dateIso: string;
+}): string {
+  const short = shiftShortName(params.shiftName, params.shiftId);
+  const dayLower = params.dayName.trim().toLowerCase();
+  return `Расписание уроков ${short} на ${dayLower}, ${formatRuDayMonth(params.dateIso)}`;
 }
 
 /**
@@ -163,19 +224,17 @@ export function buildPrintSheets(state: ScheduleState, options: PrintOptions): P
           .sort((a, b) => a.order - b.order);
         if (shiftClasses.length === 0) continue;
 
-        const classColumns: PrintColumn[] = shiftClasses.map((cg) => ({
-          id: cg.id,
-          title: cg.name,
-          subtitle: options.density === "normal" ? cg.description : undefined,
-        }));
+        // Лист «как на фото»: классы группируются в блоки по параллелям
+        // (5А–5Д, 7А–7Г, 9А–9Д, 10Ае/н…10Г, 11А–11Г), все блоки смены — на одном листе.
+        const parallelBlocks = groupClassesByGrade(shiftClasses);
 
-        const chunks = chunkColumnsUniformly(classColumns, options.maxColumnsPerSheet);
-
-        for (let cIdx = 0; cIdx < chunks.length; cIdx += 1) {
-          const cols = chunks[cIdx]!;
+        const buildBlock = (block: (typeof parallelBlocks)[number]): PrintBlock => {
+          const cols: PrintColumn[] = block.classes.map((cg) => ({
+            id: cg.id,
+            title: cg.name,
+          }));
           const colIds = new Set(cols.map((c) => c.id));
 
-          // Определяем последнюю используемую строку на ЭТОМ листе (хвостовые пустые уроки не печатаются!)
           let maxRowPos = options.trimTrailingEmptySlots ? 0 : shiftSlots.length;
           if (options.trimTrailingEmptySlots) {
             for (const sl of shiftSlots) {
@@ -186,7 +245,6 @@ export function buildPrintSheets(state: ScheduleState, options: PrintOptions): P
                 maxRowPos = sl.position;
               }
             }
-            // Если на этот день уроков ещё не поставили вообще, показываем аккуратную сетку по лимиту классов (до 6)
             if (maxRowPos === 0) {
               for (const col of cols) {
                 const v = getVisibleSlotCountForClassDay({
@@ -204,21 +262,18 @@ export function buildPrintSheets(state: ScheduleState, options: PrintOptions): P
           const rows: PrintRow[] = visibleSlots.map((slot) => {
             const cells: Record<string, PrintCell> = {};
             for (const col of cols) {
-              const classMaxVisible = getVisibleSlotCountForClassDay({
-                state,
-                classGroupId: col.id,
-                day: dayIdx,
-                shiftSlots,
-              });
               const lesson = state.lessons.find(
                 (l) => l.day === dayIdx && l.slotId === slot.id && l.classGroupId === col.id,
               );
 
               if (!lesson) {
-                cells[col.id] = {
-                  empty: true,
-                  primaryText: slot.position > classMaxVisible && options.trimTrailingEmptySlots ? "" : "",
-                };
+                // Пустая ячейка: подпись слота (например «Разговоры о важном») печатается в ячейке,
+                // как на фото; иначе — прочерк «—».
+                if (slot.label) {
+                  cells[col.id] = { empty: false, primaryText: slot.label, accentTone: "default" };
+                } else {
+                  cells[col.id] = { empty: true, primaryText: "—" };
+                }
                 continue;
               }
 
@@ -226,24 +281,16 @@ export function buildPrintSheets(state: ScheduleState, options: PrintOptions): P
               const cancelled = isCancelled(lesson, dateIso);
               const overridden = Boolean(lesson.overrides?.[dateIso]);
               const sub = subjectById.get(shown.subjectId);
-              const teacher = teacherById.get(shown.teacherId);
               const room = classroomById.get(shown.classroomId);
 
-              const subjectLabel =
-                options.density === "compact"
-                  ? sub?.name || sub?.shortName || "—"
-                  : sub?.name || "—";
-
+              // Как на фото: короткое название предмета + номер кабинета, без педагога.
               cells[col.id] = {
                 empty: false,
                 cancelled,
                 overridden,
                 merged: Boolean(lesson.mergedWithId),
-                primaryText: subjectLabel,
-                secondaryText: teacher
-                  ? compactTeacherName(teacher.fullName, options.density === "compact")
-                  : undefined,
-                badgeText: room ? `к.${room.name}` : undefined,
+                primaryText: sub?.shortName || sub?.name || "—",
+                badgeText: room ? room.name : undefined,
                 noteText: shown.note || undefined,
                 accentTone: overridden ? "changed" : lesson.mergedWithId ? "merged" : "default",
               };
@@ -258,6 +305,24 @@ export function buildPrintSheets(state: ScheduleState, options: PrintOptions): P
             };
           });
 
+          return { grade: block.grade, title: block.title, columns: cols, rows };
+        };
+
+        const printBlocks = parallelBlocks.map(buildBlock);
+        // До 6 блоков на листе (3 ряда × 2 колонки) — вся смена из 5 параллелей помещается на один лист.
+        const chunks = chunkColumnsUniformly(printBlocks, 6);
+        const photoTitle = photoTitleForSheet({
+          shiftName: shift.name,
+          shiftId: shift.id,
+          dayName,
+          dateIso,
+        });
+        const shortShift = shiftShortName(shift.name, shift.id);
+
+        for (let cIdx = 0; cIdx < chunks.length; cIdx += 1) {
+          const sheetBlocks = chunks[cIdx]!;
+          const flatColumns = sheetBlocks.flatMap((b) => b.columns);
+          const firstBlock = sheetBlocks[0]!;
           rawSheets.push({
             day: dayIdx,
             dayName,
@@ -268,10 +333,13 @@ export function buildPrintSheets(state: ScheduleState, options: PrintOptions): P
             viewTitle: "По классам",
             chunkLabel:
               chunks.length > 1
-                ? `Классы ${cols[0]?.title}–${cols[cols.length - 1]?.title} (часть ${cIdx + 1} из ${chunks.length})`
+                ? `Параллели ${sheetBlocks[0]?.title} – ${sheetBlocks[sheetBlocks.length - 1]?.title} (часть ${cIdx + 1} из ${chunks.length})`
                 : undefined,
-            columns: cols,
-            rows,
+            columns: flatColumns,
+            rows: firstBlock.rows,
+            blocks: sheetBlocks,
+            photoTitle,
+            shiftShortName: shortShift,
           });
         }
       } else if (options.viewType === "teachers") {

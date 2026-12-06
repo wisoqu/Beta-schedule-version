@@ -343,15 +343,16 @@ async function main() {
     });
   });
 
-  await step("Этап 3: добавление 8-го урока только классу 10А скрывает пустой хвост у остальных классов", async () => {
-    const addBtn10a = document.querySelector('[aria-label="Добавить урок у 10А"]');
-    assert.ok(addBtn10a, "нет кнопки '+ урок' у 10А");
+  await step("Этап 3: добавление 8-го урока только классу 10Б скрывает пустой хвост у остальных классов параллели", async () => {
+    const addBtn10b = document.querySelector('[aria-label="Добавить урок у 10Б"]');
+    assert.ok(addBtn10b, "нет кнопки '+ урок' у 10Б");
     await act(async () => {
-      addBtn10a.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+      addBtn10b.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
     });
-    // Теперь у 10А 8 слотов, а у 5А/5Б/9А/11А — по 7: должны появиться свернутые хвостовые ячейки у других классов
+    // Теперь у 10Б 8 слотов, а у остальных классов 10-й параллели (10Ае/н, 10Агум, 10В, 10Г) — по 7:
+    // должны появиться свернутые хвостовые ячейки только внутри блока 10-й параллели.
     const tailPlaceholders = document.querySelectorAll("[data-inactive-tail-cell]");
-    assert.equal(tailPlaceholders.length, 4, "у остальных 4 классов первой смены 8-й слот должен быть скрыт");
+    assert.equal(tailPlaceholders.length, 4, "у остальных 4 классов 10-й параллели 8-й слот должен быть скрыт");
   });
 
   await step("Этап 4: мультивыбор дней, копирование шаблона и отсутствие назойливого тултипа", async () => {
