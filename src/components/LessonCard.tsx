@@ -61,7 +61,7 @@ export const LessonCard: React.FC<LessonCardProps> = ({
       onClick={onClick}
       onKeyDown={onKeyDown}
       style={style}
-      className={`lesson-card group relative flex h-full w-full flex-col justify-between gap-0.5 overflow-hidden rounded-lg border border-l-[3px] px-2 py-1.5 text-left shadow-xs focus-visible:outline-2 focus-visible:outline-sky-600 ${accentBorder} ${
+      className={`lesson-card group relative flex h-full w-full flex-col items-center justify-center gap-0.5 overflow-hidden rounded-lg border border-l-[3px] px-1.5 py-1 text-center shadow-xs focus-visible:outline-2 focus-visible:outline-sky-600 ${accentBorder} ${
         cancelled ? "opacity-65" : ""
       } ${dragging ? "opacity-35 ring-2 ring-sky-400" : ""} ${
         dimmed
@@ -69,72 +69,57 @@ export const LessonCard: React.FC<LessonCardProps> = ({
           : "hover:border-zinc-400 hover:shadow-sm dark:hover:border-zinc-500"
       } ${className}`}
     >
-      {/* Строка 1: Предмет + бейдж кабинета + индикаторы */}
-      <div className="flex items-start justify-between gap-1">
-        <div className="flex min-w-0 items-center gap-0.5">
-          <GripVertical
-            size={12}
-            aria-hidden="true"
-            className="-ml-0.5 shrink-0 text-zinc-300 opacity-0 transition-opacity group-hover:opacity-100 dark:text-zinc-500"
-          />
-          <span
-            className={`truncate text-[12.5px] font-bold leading-snug text-zinc-900 dark:text-zinc-100 ${
-              cancelled ? "line-through" : ""
-            }`}
-            title={subjectName}
-          >
-            {subjectName}
-          </span>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1">
-          {conflict ? (
-            <AlertTriangle size={13} className="text-red-500" aria-label="Накладка" />
-          ) : null}
-          {merged ? (
-            <Users size={12} className="text-sky-600 dark:text-sky-400" aria-label="Совмещёнка" />
-          ) : null}
-          {roomName ? (
-            <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] font-bold leading-none text-zinc-800 dark:bg-zinc-700 dark:text-zinc-100">
-              {roomName}
-            </span>
-          ) : (
-            <span className="rounded bg-amber-100/90 px-1 py-0.5 text-[10px] font-semibold leading-none text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
-              без каб.
-            </span>
-          )}
-        </div>
+      <GripVertical
+        size={11}
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1 left-1 text-zinc-300 opacity-0 transition-opacity group-hover:opacity-100 dark:text-zinc-500"
+      />
+      {/* Строка 1: Предмет + индикаторы */}
+      <div className="flex w-full items-center justify-center gap-1">
+        <span
+          className={`truncate text-[12px] font-bold leading-tight text-zinc-900 dark:text-zinc-100 ${
+            cancelled ? "line-through" : ""
+          }`}
+          title={subjectName}
+        >
+          {subjectName}
+        </span>
+        {conflict ? (
+          <AlertTriangle size={12} className="shrink-0 text-red-500" aria-label="Накладка" />
+        ) : null}
       </div>
 
-      {/* Строка 2: Педагог и статусы (разовое изменение / отменено / совмещёнка / заметка) */}
-      <div className="flex items-center justify-between gap-1 text-[11px] leading-tight">
+      {/* Строка 2: Кабинет + Педагог по центру */}
+      <div className="flex w-full flex-wrap items-center justify-center gap-1 text-[10px] leading-tight">
+        {roomName ? (
+          <span className="rounded bg-zinc-100 px-1 py-0.5 font-mono text-[10px] font-bold leading-none text-zinc-800 dark:bg-zinc-700 dark:text-zinc-100">
+            {roomName}
+          </span>
+        ) : null}
         {teacherName ? (
-          <span className="truncate text-zinc-600 dark:text-zinc-300" title={teacherName}>
+          <span className="max-w-[100px] truncate text-zinc-600 dark:text-zinc-300" title={teacherName}>
             {teacherName}
           </span>
-        ) : (
-          <span className="truncate italic text-amber-700 dark:text-amber-400">
-            педагог не назначен
-          </span>
-        )}
-
-        {cancelled ? (
-          <span className="shrink-0 rounded bg-red-100 px-1 py-0.5 text-[10px] font-bold text-red-700 dark:bg-red-900/60 dark:text-red-200">
-            Отменено
-          </span>
-        ) : changed ? (
-          <span className="shrink-0 rounded bg-amber-100 px-1 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">
-            Разовое изменение
-          </span>
-        ) : merged && mergedLabel ? (
-          <span className="shrink-0 rounded bg-sky-100 px-1 py-0.5 text-[10px] font-semibold text-sky-800 dark:bg-sky-900/60 dark:text-sky-200">
-            +{mergedLabel}
+        ) : null}
+        {merged && mergedLabel ? (
+          <span className="inline-flex items-center gap-0.5 rounded bg-sky-100 px-1 py-0.5 text-[9.5px] font-semibold text-sky-800 dark:bg-sky-900/60 dark:text-sky-200">
+            <Users size={10} />+{mergedLabel}
           </span>
         ) : null}
       </div>
 
+      {cancelled ? (
+        <span className="rounded bg-red-100 px-1 py-0.5 text-[9.5px] font-bold text-red-700 dark:bg-red-900/60 dark:text-red-200">
+          Отменено
+        </span>
+      ) : changed ? (
+        <span className="rounded bg-amber-100 px-1 py-0.5 text-[9.5px] font-semibold text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">
+          Замена
+        </span>
+      ) : null}
+
       {note && !(merged && note === "Совмещённый урок") ? (
-        <div className="truncate text-[10px] leading-tight text-zinc-500 dark:text-zinc-400" title={note}>
+        <div className="max-w-full truncate text-[9.5px] leading-tight text-zinc-500 dark:text-zinc-400" title={note}>
           {note}
         </div>
       ) : null}
