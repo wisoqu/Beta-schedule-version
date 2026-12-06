@@ -103,6 +103,8 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
   const slotScope = "class" as const;
   const [addingClass, setAddingClass] = useState(false);
   const [newClassName, setNewClassName] = useState("");
+  const [addingGrade, setAddingGrade] = useState<string | null>(null);
+  const [gradeClassName, setGradeClassName] = useState("");
 
   const handlersRef = useRef({ onOpenLesson, onMoveLesson });
   handlersRef.current = { onOpenLesson, onMoveLesson };
@@ -527,47 +529,109 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
             const blockGridStyle = {
               gridTemplateColumns: `68px repeat(${blockClasses.length}, minmax(112px, 1fr))`,
             } as React.CSSProperties;
-            const blockOccupied = blockClasses.reduce(
-              (acc, cg) => acc + (lessonsCountByClass.get(cg.id) ?? 0),
-              0,
-            );
             return (
               <section
                 key={block.grade || "nog"}
                 data-parallel-block={block.grade || "nog"}
                 className="min-w-0 overflow-hidden rounded-xl border border-zinc-200 bg-white/60 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/40"
               >
-                {/* Шапка блока параллели — как заголовок таблицы на бумажном листе */}
-                <header className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-zinc-100/90 px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900/90">
-                  <div className="flex items-baseline gap-2">
-                    <h3 className="text-sm font-extrabold tracking-tight text-zinc-900 dark:text-zinc-100">
+                {/* Шапка блока параллели */}
+                <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-slate-50/90 px-4 py-2.5 dark:border-zinc-800 dark:bg-zinc-900/90">
+                  <div className="flex items-center gap-2.5">
+                    <h3 className="text-sm font-bold tracking-tight text-slate-900 dark:text-zinc-100">
                       {block.title}
                     </h3>
-                    <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-                      {blockClasses.map((c) => c.name).join(", ")} · {blockOccupied} ур. · до {blockMaxPos} ур.
+                    <span className="rounded-full bg-slate-200/70 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-zinc-800 dark:text-zinc-400">
+                      {blockClasses.length} кл.
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!blockClasses[0]) return;
-                      dispatch({
-                        type: "classSlots/set",
-                        classGroupId: blockClasses[0].id,
-                        day,
-                        count: blockMaxPos + 1,
-                        scope: "grade",
-                      });
-                      pushToast(
-                        `Добавлен ${blockMaxPos + 1}-й урок для параллели ${block.grade || ""}`.trim(),
-                        "success",
-                      );
-                    }}
-                    title="Добавить следующий урок сразу для всей параллели"
-                    className="rounded-lg border border-dashed border-zinc-300 bg-white/85 px-2 py-1 text-[11px] font-bold text-zinc-600 hover:border-sky-400 hover:bg-sky-50 hover:text-sky-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
-                  >
-                    + {blockMaxPos + 1} параллели
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {addingGrade === (block.grade || "nog") ? (
+                      <form
+                        className="flex items-center gap-1"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const name = gradeClassName.trim();
+                          if (!name) return;
+                          const nextOrder =
+                            state.classGroups.reduce((m, c) => Math.max(m, c.order), -1) + 1;
+                          dispatch({
+                            type: "classGroup/add",
+                            classGroup: {
+                              id: `c_${Date.now().toString(36)}`,
+                              name,
+                              shiftId,
+                              order: nextOrder,
+                            },
+                          });
+                          setAddingGrade(null);
+                          setGradeClassName("");
+                          pushToast(`Класс «${name}» добавлен`, "success");
+                        }}
+                      >
+                        <input
+                          type="text"
+                          autoFocus
+                          value={gradeClassName}
+                          onChange={(e) => setGradeClassName(e.target.value)}
+                          placeholder={block.grade ? `${block.grade}Е` : "Название"}
+                          aria-label={`Новый класс в ${block.title}`}
+                          className="w-20 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-900 focus:border-sky-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+                        />
+                        <button
+                          type="submit"
+                          className="rounded-lg bg-sky-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-sky-800"
+                        >
+                          Добавить
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAddingGrade(null);
+                            setGradeClassName("");
+                          }}
+                          className="rounded-lg px-2 py-1 text-xs text-slate-500 hover:bg-slate-200/60 dark:hover:bg-zinc-800"
+                        >
+                          Отмена
+                        </button>
+                      </form>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const letters = "АБВГДЕЖЗИКЛМ";
+                          const nextLetter = letters[blockClasses.length] ?? "А";
+                          setGradeClassName(block.grade ? `${block.grade}${nextLetter}` : "");
+                          setAddingGrade(block.grade || "nog");
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-700 hover:bg-sky-100 dark:bg-sky-950/50 dark:text-sky-300 dark:hover:bg-sky-900/60"
+                      >
+                        <Plus size={13} />
+                        Класс
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!blockClasses[0]) return;
+                        dispatch({
+                          type: "classSlots/set",
+                          classGroupId: blockClasses[0].id,
+                          day,
+                          count: blockMaxPos + 1,
+                          scope: "grade",
+                        });
+                        pushToast(
+                          `Добавлен ${blockMaxPos + 1}-й урок для параллели ${block.grade || ""}`.trim(),
+                          "success",
+                        );
+                      }}
+                      title="Добавить следующий урок сразу для всей параллели"
+                      className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                    >
+                      + {blockMaxPos + 1} ур.
+                    </button>
+                  </div>
                 </header>
 
                 <div className="overflow-x-auto">

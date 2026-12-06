@@ -1,8 +1,6 @@
 import { dateForDay } from "./lib/dates.ts";
 import { isCancelled, lessonOnDate } from "./lib/occurrence.ts";
-import { activeTemplateForDay } from "./lib/templates.ts";
-import { getActiveDays, getTemplateColorStyle } from "./lib/bells.ts";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { TopBar, type ViewMode, type WorkspaceSection } from "./components/TopBar.tsx";
 import { ScheduleBoard } from "./components/ScheduleBoard.tsx";
 import { TemplatesView } from "./components/TemplatesView.tsx";
@@ -17,6 +15,7 @@ import { PrintPreviewModal } from "./components/PrintPreviewModal.tsx";
 import { ToastList } from "./components/ToastList.tsx";
 import type { PrintOptions } from "./lib/printLayout.ts";
 import { useScheduleStore } from "./store/scheduleStore.tsx";
+import { getActiveDays } from "./lib/bells.ts";
 import { useUI } from "./store/ui.tsx";
 import { buildContext, detectConflicts, partitionConflicts } from "./lib/conflicts.ts";
 import { planMove } from "./lib/moves.ts";
@@ -32,7 +31,7 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
   const [section, setSection] = useState<WorkspaceSection>("schedule");
   const [view, setView] = useState<ViewMode>("board");
   const [day, setDay] = useState(0);
-  const [weekOffset, setWeekOffset] = useState(0);
+  const [weekOffset] = useState(0);
   const [shiftId, setShiftId] = useState(state.shifts[0]?.id ?? "");
   const [filterTeacherId, setFilterTeacherId] = useState("");
   const [filterClassroomId, setFilterClassroomId] = useState("");
@@ -57,8 +56,6 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
   }));
 
   // Отложенный тултип (≥ 400 мс) над плашкой шаблона дня без перекрытия шапок классов (Этап 4)
-  const [tplHintVisible, setTplHintVisible] = useState(false);
-  const tplHintTimerRef = useRef<number | null>(null);
 
   const activeDays = useMemo(() => getActiveDays(state), [state]);
   const activeDaySet = useMemo(() => new Set(activeDays), [activeDays]);
@@ -187,8 +184,6 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
     [printOptions, weekOffset],
   );
 
-  const dayTpl = activeTemplateForDay(state, effectiveDay);
-  const dayTplStyle = getTemplateColorStyle(dayTpl?.color);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-zinc-100 dark:bg-zinc-950">
@@ -215,81 +210,6 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
         onOpenExport={() => setShowExport(true)}
         onPrint={handlePrint}
       />
-
-      {section === "schedule" ? (
-        <div className="screen-only flex flex-wrap items-center gap-2 border-b border-zinc-200/70 bg-zinc-50/90 px-3 py-1.5 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-400">
-          <div className="flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-1 py-0.5 dark:border-zinc-700 dark:bg-zinc-800">
-            <button
-              type="button"
-              aria-label="Предыдущая неделя"
-              onClick={() => setWeekOffset((v) => v - 1)}
-              className="rounded px-1.5 py-0.5 font-bold hover:bg-zinc-100 dark:hover:bg-zinc-700"
-            >
-              ‹
-            </button>
-            <span className="font-mono font-semibold text-zinc-800 dark:text-zinc-100">
-              {dateForDay(0, weekOffset).split("-").reverse().join(".")} —{" "}
-              {dateForDay(6, weekOffset).split("-").reverse().join(".")}
-            </span>
-            <button
-              type="button"
-              aria-label="Следующая неделя"
-              onClick={() => setWeekOffset((v) => v + 1)}
-              className="rounded px-1.5 py-0.5 font-bold hover:bg-zinc-100 dark:hover:bg-zinc-700"
-            >
-              ›
-            </button>
-            {weekOffset !== 0 ? (
-              <button
-                type="button"
-                onClick={() => setWeekOffset(0)}
-                className="ml-1 rounded px-1.5 py-0.5 font-semibold text-sky-700 hover:bg-sky-50 dark:text-sky-400"
-              >
-                Сегодня
-              </button>
-            ) : null}
-          </div>
-
-          {dayTpl ? (
-            <div
-              className="relative inline-flex items-center"
-              onMouseEnter={() => {
-                if (tplHintTimerRef.current) window.clearTimeout(tplHintTimerRef.current);
-                tplHintTimerRef.current = window.setTimeout(() => setTplHintVisible(true), 450);
-              }}
-              onMouseLeave={() => {
-                if (tplHintTimerRef.current) window.clearTimeout(tplHintTimerRef.current);
-                setTplHintVisible(false);
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  setTplHintVisible(false);
-                  setSection("templates");
-                }}
-                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-[11px] font-bold transition ${dayTplStyle.badge}`}
-              >
-                <span className={`h-2 w-2 shrink-0 rounded-full ${dayTplStyle.dot}`} />
-                <span>Звонки дня: {dayTpl.name}</span>
-              </button>
-              {/* Аккуратный тултип с задержкой 450 мс ВПРАВО/ВВЕРХ, чтобы никогда не перекрывать шапки колонок классов снизу */}
-              {tplHintVisible ? (
-                <span
-                  role="tooltip"
-                  className="pointer-events-none hidden items-center rounded-md border border-zinc-200 bg-zinc-900 px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-white shadow-sm sm:ml-2 sm:inline-flex dark:border-zinc-700 dark:bg-zinc-800"
-                >
-                  Настроить шаблон звонков этого дня →
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-
-          <span className="hidden xl:inline text-zinc-500">
-            Клавиши ← / → или 1–7 переключают дни · Клик — редактировать · Перетаскивание — перенос/обмен
-          </span>
-        </div>
-      ) : null}
 
       <main className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
