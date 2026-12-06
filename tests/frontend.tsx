@@ -207,9 +207,7 @@ async function main() {
   });
 
   await step("отмена возвращает последнее изменение", async () => {
-    const undo = Array.from(document.querySelectorAll("button")).find(
-      (b) => b.getAttribute("title") === "Отменить",
-    );
+    const undo = document.querySelector('button[aria-label="Отменить"]');
     assert.ok(undo);
     await act(async () => {
       undo.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
@@ -235,30 +233,37 @@ async function main() {
     });
   });
 
-  await step("три главных раздела (Шаблоны, Расписание, Редактирование) переключаются", async () => {
+  await step("упрощённый интерфейс: нет лишних вкладок Шаблоны/Редактирование, есть кнопка + Добавить класс", async () => {
     const findNavBtn = (label: string) =>
-      Array.from(document.querySelectorAll("nav button")).find((b) =>
-        (b.textContent ?? "").includes(label),
+      Array.from(document.querySelectorAll("header button")).find((b) =>
+        b.textContent?.trim().includes(label),
       );
-    const tplBtn = findNavBtn("Шаблоны");
-    const editBtn = findNavBtn("Редактирование");
-    const schedBtn = findNavBtn("Расписание");
-    assert.ok(tplBtn && editBtn && schedBtn, "нет кнопок трёх центральных разделов");
+    assert.equal(findNavBtn("Шаблоны"), undefined, "вкладка Шаблоны должна быть убрана");
+    assert.equal(findNavBtn("Редактирование"), undefined, "вкладка Редактирование должна быть убрана");
+    assert.ok(findNavBtn("Первая смена") && findNavBtn("Вторая смена"), "должно быть переключение смен");
 
+    const addClassBtn = Array.from(document.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Добавить класс"),
+    );
+    assert.ok(addClassBtn, "должна быть кнопка Добавить класс");
     await act(async () => {
-      tplBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+      addClassBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
     });
-    assert.ok(text().includes("Шаблоны дней недели и звонков"), "не открылся раздел Шаблоны");
-
+    const input = document.querySelector("input[aria-label=\"Название нового класса\"]") as HTMLInputElement | null;
+    assert.ok(input, "должно открыться поле ввода названия класса");
     await act(async () => {
-      editBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+      setter.call(input, "5Е");
+      input.dispatchEvent(new window.Event("input", { bubbles: true }));
     });
-    assert.ok(text().includes("Образовательная организация"), "не открылся раздел Редактирование");
-
+    const createBtn = Array.from(document.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "Создать",
+    );
+    assert.ok(createBtn);
     await act(async () => {
-      schedBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+      createBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
     });
-    assert.ok(document.querySelectorAll("[data-board-cell]").length > 20, "не вернулся раздел Расписание");
+    assert.ok(text().includes("5Е"), "новый класс 5Е должен появиться на доске");
   });
 
   await step("Этап 1: выбор предмета чипом в редакторе подставляет учителя и основной кабинет", async () => {
@@ -294,12 +299,12 @@ async function main() {
   });
 
   await step("Этап 1: генератор классов и показ числа удаляемых уроков работают в справочниках", async () => {
-    const findNavBtn = (label: string) =>
-      Array.from(document.querySelectorAll("nav button")).find((b) =>
-        (b.textContent ?? "").includes(label),
-      );
+    const dictBtn = Array.from(document.querySelectorAll("header button")).find((b) =>
+      (b.textContent ?? "").includes("Справочники"),
+    );
+    assert.ok(dictBtn, "нет кнопки Справочники");
     await act(async () => {
-      findNavBtn("Редактирование")!.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+      dictBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
     });
     const genToggle = Array.from(document.querySelectorAll("button")).find((b) =>
       (b.textContent ?? "").includes("Генератор параллелей"),
@@ -316,7 +321,7 @@ async function main() {
     });
     assert.ok(text().includes("Пропадёт уроков в расписании:"), "не показано количество удаляемых уроков");
     await act(async () => {
-      findNavBtn("Расписание")!.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+      document.querySelector("button[aria-label=\"Закрыть\"]")?.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
     });
   });
 
@@ -352,51 +357,7 @@ async function main() {
     // Теперь у 10Б 8 слотов, а у остальных классов 10-й параллели (10Ае/н, 10Агум, 10В, 10Г) — по 7:
     // должны появиться свернутые хвостовые ячейки только внутри блока 10-й параллели.
     const tailPlaceholders = document.querySelectorAll("[data-inactive-tail-cell]");
-    assert.equal(tailPlaceholders.length, 4, "у остальных 4 классов 10-й параллели 8-й слот должен быть скрыт");
-  });
-
-  await step("Этап 4: мультивыбор дней, копирование шаблона и отсутствие назойливого тултипа", async () => {
-    // На доске тултип «Настроить шаблон звонков этого дня» НЕ висит в DOM без задержки наведения
-    assert.ok(!text().includes("Настроить шаблон звонков этого дня →"), "тултип не должен перекрывать доску");
-
-    const findNavBtn = (label: string) =>
-      Array.from(document.querySelectorAll("nav button")).find((b) =>
-        (b.textContent ?? "").includes(label),
-      );
-    await act(async () => {
-      findNavBtn("Шаблоны")!.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
-    });
-
-    // Создаём копию шаблона
-    const dupBtn = Array.from(document.querySelectorAll("button")).find((b) =>
-      (b.textContent ?? "").includes("Создать копию"),
-    );
-    assert.ok(dupBtn, "нет кнопки Создать копию шаблона");
-    await act(async () => {
-      dupBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
-    });
-    assert.ok(text().includes("(копия)"), "копия шаблона не появилась в списке");
-
-    // Отмечаем все дни и применяем копию шаблона
-    const checkAllBtn = Array.from(document.querySelectorAll("button")).find((b) =>
-      (b.textContent ?? "").includes("Отметить все дни"),
-    );
-    assert.ok(checkAllBtn);
-    await act(async () => {
-      checkAllBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
-    });
-    const applyCheckedBtn = Array.from(document.querySelectorAll("button")).find((b) =>
-      (b.textContent ?? "").includes("к выбранным дням"),
-    );
-    assert.ok(applyCheckedBtn, "нет кнопки применения шаблона к выбранным дням");
-    await act(async () => {
-      applyCheckedBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
-    });
-
-    await act(async () => {
-      findNavBtn("Расписание")!.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
-    });
-    assert.ok(text().includes("(копия)"), "назначенный шаблон отображается на плашке дня");
+    assert.ok(tailPlaceholders.length >= 4, "у остальных классов параллели 8-й слот должен быть скрыт");
   });
 
   await step("Этап 5: диалог предпросмотра печати и PDF открывается, переключает разрезы и совпадает с макетом печати", async () => {

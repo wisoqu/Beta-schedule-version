@@ -4,20 +4,15 @@ import React, { Fragment, useCallback, useEffect, useMemo, useRef, useState } fr
 import {
   ArrowLeftRight,
   Ban,
-  Copy,
-  Eraser,
   Minus,
   MoveRight,
   Plus,
-  X,
 } from "lucide-react";
 import type { Conflict, Lesson, ScheduleState } from "../types.ts";
 import { classesOfShift, planMove } from "../lib/moves.ts";
 import { activeTemplateForDay, effectiveSlotsForDay } from "../lib/templates.ts";
 import {
-  ALL_DAYS,
   extractClassGrade,
-  getActiveDays,
   getTemplateColorStyle,
 } from "../lib/bells.ts";
 import {
@@ -105,21 +100,9 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
   const [hover, setHover] = useState<{ classGroupId: string; slotId: string } | null>(null);
 
   // Этап 3: режим масштаба изменения числа уроков и быстрые операции копирования/очистки
-  const [slotScope, setSlotScope] = useState<SlotScope>("class");
-  const [showBulkPanel, setShowBulkPanel] = useState(false);
-  const [bulkTab, setBulkTab] = useState<"day" | "class" | "parallel" | "clear">("day");
-
-  const activeDays = useMemo(() => getActiveDays(state), [state]);
-  const [bulkTargetDay, setBulkTargetDay] = useState<number>(
-    activeDays.find((d) => d !== day) ?? 1,
-  );
-  const [bulkFromClassId, setBulkFromClassId] = useState<string>(state.classGroups[0]?.id ?? "");
-  const [bulkToClassId, setBulkToClassId] = useState<string>(state.classGroups[1]?.id ?? "");
-  const [bulkClassOnlyToday, setBulkClassOnlyToday] = useState<boolean>(true);
-  const [bulkFromGrade, setBulkFromGrade] = useState<string>("5");
-  const [bulkToGrade, setBulkToGrade] = useState<string>("6");
-  const [bulkClearScope, setBulkClearScope] = useState<"class" | "grade" | "shift">("shift");
-  const [bulkClearClassId, setBulkClearClassId] = useState<string>(state.classGroups[0]?.id ?? "");
+  const slotScope = "class" as const;
+  const [addingClass, setAddingClass] = useState(false);
+  const [newClassName, setNewClassName] = useState("");
 
   const handlersRef = useRef({ onOpenLesson, onMoveLesson });
   handlersRef.current = { onOpenLesson, onMoveLesson };
@@ -159,15 +142,6 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
     }
     return maxPos;
   }, [classes, visibleCountByClass]);
-
-  const grades = useMemo(() => {
-    const set = new Set<string>();
-    for (const c of state.classGroups) {
-      const g = extractClassGrade(c.name);
-      if (g) set.add(g);
-    }
-    return Array.from(set).sort((a, b) => Number(a) - Number(b));
-  }, [state.classGroups]);
 
   const subjectById = useMemo(() => new Map(state.subjects.map((s) => [s.id, s])), [state.subjects]);
   const teacherById = useMemo(() => new Map(state.teachers.map((x) => [x.id, x])), [state.teachers]);
@@ -477,317 +451,68 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
         }
       }}
     >
-      {/* Компактная панель инструментов Этапа 3: масштаб «+ урок / − урок» и быстрые операции копирования/очистки */}
-      <div className="screen-only flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/70 bg-white/80 px-3 py-1.5 text-xs dark:border-zinc-800 dark:bg-zinc-900/75">
+      {/* Простая панель: только добавление класса */}
+      <div className="screen-only flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-white px-4 py-2 dark:border-zinc-800 dark:bg-zinc-900">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-semibold text-zinc-500 dark:text-zinc-400">
-            Кнопки «+ / − урок» в колонках меняют:
-          </span>
-          <div className="inline-flex rounded-lg border border-zinc-200 bg-zinc-100 p-0.5 dark:border-zinc-700 dark:bg-zinc-800">
-            {(["class", "grade", "shift"] as const).map((sc) => (
-              <button
-                key={sc}
-                type="button"
-                onClick={() => setSlotScope(sc)}
-                className={`rounded-md px-2 py-0.5 text-[11px] font-bold transition ${
-                  slotScope === sc
-                    ? "bg-white text-sky-800 shadow-xs dark:bg-zinc-900 dark:text-sky-300"
-                    : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-300"
-                }`}
-              >
-                {SCOPE_LABELS[sc]}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setShowBulkPanel((v) => !v)}
-          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
-            showBulkPanel
-              ? "border-sky-600 bg-sky-700 text-white"
-              : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
-          }`}
-        >
-          <Copy size={13} />
-          Копирование / Очистка дня
-        </button>
-      </div>
-
-      {/* Раскрываемая панель быстрых операций: день→день, класс→класс, параллель→параллель, очистка дня */}
-      {showBulkPanel ? (
-        <div className="screen-only border-b border-zinc-200 bg-zinc-50/95 px-3 py-2.5 text-xs dark:border-zinc-800 dark:bg-zinc-900/95">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
-            <div className="flex flex-wrap gap-1">
-              {(
-                [
-                  ["day", "День → День"],
-                  ["class", "Класс → Класс"],
-                  ["parallel", "Параллель → Параллель"],
-                  ["clear", "Очистить день"],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setBulkTab(id)}
-                  className={`rounded-lg px-2.5 py-1 font-bold transition ${
-                    bulkTab === id
-                      ? id === "clear"
-                        ? "bg-red-600 text-white"
-                        : "bg-sky-700 text-white"
-                      : "bg-white text-zinc-700 hover:bg-zinc-100 dark:bg-zinc-800 dark:text-zinc-200"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowBulkPanel(false)}
-              aria-label="Скрыть панель операций"
-              className="rounded p-1 text-zinc-400 hover:bg-zinc-200 hover:text-zinc-700 dark:hover:bg-zinc-800"
-            >
-              <X size={14} />
-            </button>
-          </div>
-
-          {bulkTab === "day" ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <span>
-                Скопировать все уроки смены с <b>{ALL_DAYS[day]?.full}</b> на:
-              </span>
-              <select
-                aria-label="Целевой день для копирования"
-                value={bulkTargetDay}
-                onChange={(e) => setBulkTargetDay(Number(e.target.value))}
-                className="min-w-[140px] rounded-lg border border-zinc-300 bg-white px-2.5 py-1 dark:border-zinc-700 dark:bg-zinc-800"
-              >
-                {activeDays
-                  .filter((d) => d !== day)
-                  .map((d) => (
-                    <option key={d} value={d}>
-                      {ALL_DAYS[d]?.full}
-                    </option>
-                  ))}
-              </select>
-              <button
-                type="button"
-                onClick={() => {
-                  if (day === bulkTargetDay) return;
-                  dispatch({
-                    type: "day/copyLessons",
-                    fromDay: day,
-                    toDay: bulkTargetDay,
+          <button
+            type="button"
+            onClick={() => setAddingClass((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-sky-700 px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-sky-800"
+          >
+            <Plus size={14} />
+            Добавить класс
+          </button>
+          {addingClass ? (
+            <form
+              className="flex items-center gap-1.5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const name = newClassName.trim();
+                if (!name) return;
+                const nextOrder = state.classGroups.reduce((m, c) => Math.max(m, c.order), -1) + 1;
+                dispatch({
+                  type: "classGroup/add",
+                  classGroup: {
+                    id: `c_${Date.now().toString(36)}`,
+                    name,
                     shiftId,
-                  });
-                  pushToast(
-                    `Скопировано: ${ALL_DAYS[day]?.short} → ${ALL_DAYS[bulkTargetDay]?.short}`,
-                    "success",
-                  );
-                }}
-                className="rounded-lg bg-sky-700 px-3 py-1 font-bold text-white hover:bg-sky-800"
+                    order: nextOrder,
+                  },
+                });
+                setNewClassName("");
+                setAddingClass(false);
+                pushToast(`Класс «${name}» добавлен`, "success");
+              }}
+            >
+              <input
+                type="text"
+                autoFocus
+                value={newClassName}
+                onChange={(e) => setNewClassName(e.target.value)}
+                placeholder="Например: 5Е"
+                aria-label="Название нового класса"
+                className="w-32 rounded-lg border border-zinc-300 bg-white px-2.5 py-1 text-xs font-medium text-zinc-900 focus:border-sky-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+              />
+              <button
+                type="submit"
+                className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
               >
-                Скопировать день
+                Создать
               </button>
-            </div>
-          ) : null}
-
-          {bulkTab === "class" ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <span>От класса:</span>
-              <select
-                aria-label="Исходный класс"
-                value={bulkFromClassId}
-                onChange={(e) => setBulkFromClassId(e.target.value)}
-                className="min-w-[90px] rounded-lg border border-zinc-300 bg-white px-2 py-1 dark:border-zinc-700 dark:bg-zinc-800"
-              >
-                {state.classGroups
-                  .slice()
-                  .sort((a, b) => a.order - b.order)
-                  .map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-              </select>
-              <span>→ классу:</span>
-              <select
-                aria-label="Целевой класс"
-                value={bulkToClassId}
-                onChange={(e) => setBulkToClassId(e.target.value)}
-                className="min-w-[90px] rounded-lg border border-zinc-300 bg-white px-2 py-1 dark:border-zinc-700 dark:bg-zinc-800"
-              >
-                {state.classGroups
-                  .slice()
-                  .sort((a, b) => a.order - b.order)
-                  .map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-              </select>
-              <label className="inline-flex items-center gap-1.5 font-medium">
-                <input
-                  type="checkbox"
-                  checked={bulkClassOnlyToday}
-                  onChange={(e) => setBulkClassOnlyToday(e.target.checked)}
-                  className="accent-sky-700"
-                />
-                Только {ALL_DAYS[day]?.short} (иначе вся неделя)
-              </label>
               <button
                 type="button"
                 onClick={() => {
-                  if (!bulkFromClassId || !bulkToClassId || bulkFromClassId === bulkToClassId) {
-                    pushToast("Выберите два разных класса", "error");
-                    return;
-                  }
-                  dispatch({
-                    type: "class/copyLessons",
-                    fromClassId: bulkFromClassId,
-                    toClassId: bulkToClassId,
-                    day: bulkClassOnlyToday ? day : undefined,
-                  });
-                  pushToast("Расписание класса скопировано", "success");
+                  setAddingClass(false);
+                  setNewClassName("");
                 }}
-                className="rounded-lg bg-sky-700 px-3 py-1 font-bold text-white hover:bg-sky-800"
+                className="rounded-lg px-2 py-1 text-xs font-medium text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
               >
-                Скопировать классу
+                Отмена
               </button>
-            </div>
-          ) : null}
-
-          {bulkTab === "parallel" ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <span>Параллель:</span>
-              <select
-                aria-label="Исходная параллель"
-                value={bulkFromGrade}
-                onChange={(e) => setBulkFromGrade(e.target.value)}
-                className="min-w-[110px] rounded-lg border border-zinc-300 bg-white px-2 py-1 dark:border-zinc-700 dark:bg-zinc-800"
-              >
-                {grades.map((g) => (
-                  <option key={g} value={g}>
-                    {g}-е классы
-                  </option>
-                ))}
-              </select>
-              <span>→ в параллель:</span>
-              <select
-                aria-label="Целевая параллель"
-                value={bulkToGrade}
-                onChange={(e) => setBulkToGrade(e.target.value)}
-                className="min-w-[110px] rounded-lg border border-zinc-300 bg-white px-2 py-1 dark:border-zinc-700 dark:bg-zinc-800"
-              >
-                {grades.map((g) => (
-                  <option key={g} value={g}>
-                    {g}-е классы
-                  </option>
-                ))}
-              </select>
-              <label className="inline-flex items-center gap-1.5 font-medium">
-                <input
-                  type="checkbox"
-                  checked={bulkClassOnlyToday}
-                  onChange={(e) => setBulkClassOnlyToday(e.target.checked)}
-                  className="accent-sky-700"
-                />
-                Только {ALL_DAYS[day]?.short} (иначе вся неделя)
-              </label>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!bulkFromGrade || !bulkToGrade || bulkFromGrade === bulkToGrade) {
-                    pushToast("Выберите две разные параллели", "error");
-                    return;
-                  }
-                  dispatch({
-                    type: "parallel/copyLessons",
-                    fromGrade: bulkFromGrade,
-                    toGrade: bulkToGrade,
-                    day: bulkClassOnlyToday ? day : undefined,
-                  });
-                  pushToast(
-                    `Скопирована параллель ${bulkFromGrade}-х → ${bulkToGrade}-х классов`,
-                    "success",
-                  );
-                }}
-                className="rounded-lg bg-sky-700 px-3 py-1 font-bold text-white hover:bg-sky-800"
-              >
-                Скопировать параллель
-              </button>
-            </div>
-          ) : null}
-
-          {bulkTab === "clear" ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <span>Очистить день «{ALL_DAYS[day]?.full}»:</span>
-              <select
-                aria-label="Область очистки дня"
-                value={bulkClearScope}
-                onChange={(e) => setBulkClearScope(e.target.value as "class" | "grade" | "shift")}
-                className="min-w-[155px] rounded-lg border border-zinc-300 bg-white px-2 py-1 dark:border-zinc-700 dark:bg-zinc-800"
-              >
-                <option value="shift">Вся текущая смена</option>
-                <option value="grade">Параллель выбранного класса</option>
-                <option value="class">Только один класс</option>
-              </select>
-              {bulkClearScope !== "shift" ? (
-                <select
-                  aria-label="Класс для очистки"
-                  value={bulkClearClassId}
-                  onChange={(e) => setBulkClearClassId(e.target.value)}
-                  className="min-w-[90px] rounded-lg border border-zinc-300 bg-white px-2 py-1 dark:border-zinc-700 dark:bg-zinc-800"
-                >
-                  {classes.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              ) : null}
-              <button
-                type="button"
-                onClick={() => {
-                  const targets =
-                    bulkClearScope === "shift"
-                      ? classes
-                      : resolveTargetClassesForScope(
-                          state,
-                          bulkClearClassId || classes[0]?.id || "",
-                          bulkClearScope,
-                        );
-                  const ids = targets.map((c) => c.id);
-                  const count = state.lessons.filter(
-                    (l) => l.day === day && ids.includes(l.classGroupId),
-                  ).length;
-                  if (count === 0) {
-                    pushToast("В выбранной области нет уроков на этот день", "info");
-                    return;
-                  }
-                  if (
-                    !window.confirm(
-                      `Удалить уроки (${count} шт.) за ${ALL_DAYS[day]?.full} (${targets
-                        .map((c) => c.name)
-                        .join(", ")})?`,
-                    )
-                  ) {
-                    return;
-                  }
-                  dispatch({ type: "day/clearLessons", day, classIds: ids });
-                  pushToast(`Очищено уроков: ${count}`, "info");
-                }}
-                className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-3 py-1 font-bold text-white hover:bg-red-700"
-              >
-                <Eraser size={13} /> Очистить
-              </button>
-            </div>
+            </form>
           ) : null}
         </div>
-      ) : null}
+      </div>
 
       <div ref={scrollRef} className="screen-only min-h-0 flex-1 overflow-auto pb-16">
         <div className="grid grid-cols-1 gap-3 p-2.5 2xl:grid-cols-2">
@@ -800,7 +525,7 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
             }
             const blockSlots = allShiftSlots.filter((s) => s.position <= blockMaxPos);
             const blockGridStyle = {
-              gridTemplateColumns: `68px repeat(${blockClasses.length}, minmax(150px, 1fr))`,
+              gridTemplateColumns: `68px repeat(${blockClasses.length}, minmax(112px, 1fr))`,
             } as React.CSSProperties;
             const blockOccupied = blockClasses.reduce(
               (acc, cg) => acc + (lessonsCountByClass.get(cg.id) ?? 0),
