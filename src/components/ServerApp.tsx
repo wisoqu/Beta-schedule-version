@@ -168,6 +168,31 @@ export function ServerApp() {
     [refreshEvents],
   );
 
+  const reloadRemote = useCallback(async () => {
+    if (
+      !window.confirm(
+        "Загрузить актуальную версию расписания с сервера? Несохранённые локальные изменения будут потеряны.",
+      )
+    ) {
+      return;
+    }
+    try {
+      const r = await apiFetch("/api/state");
+      if (!r.ok) throw new Error("Не удалось загрузить версию с сервера.");
+      const data = await r.json();
+      if (!data.state) throw new Error("На сервере ещё нет сохранённого расписания.");
+      blocked.current = false;
+      latest.current = null;
+      saving.current = false;
+      version.current = data.version;
+      setSyncError("");
+      setRemoteWarning(false);
+      setInitial({ state: data.state, version: data.version });
+    } catch (e) {
+      setSyncError(e instanceof Error ? e.message : "Не удалось загрузить версию с сервера.");
+    }
+  }, []);
+
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (saving.current || blocked.current || latest.current) {
@@ -373,6 +398,9 @@ export function ServerApp() {
             }}
           >
             Повторить сохранение
+          </button>{" "}
+          <button className="font-bold underline" onClick={() => void reloadRemote()}>
+            Загрузить версию с сервера
           </button>
         </div>
       ) : null}

@@ -1,8 +1,14 @@
 import React from "react";
 import {
   AlertTriangle,
+  CalendarClock,
+  CalendarDays,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Moon,
+  Pencil,
   Printer,
   Redo2,
   Settings2,
@@ -13,7 +19,7 @@ import {
 import { useUI } from "../store/ui.tsx";
 import { useScheduleStore } from "../store/scheduleStore.tsx";
 import { ALL_DAYS, getActiveDays } from "../lib/bells.ts";
-import { dateForDay } from "../lib/dates.ts";
+import { dateForDay, formatWeekRange } from "../lib/dates.ts";
 import type { ScheduleState } from "../types.ts";
 
 export type WorkspaceSection = "templates" | "schedule" | "editing";
@@ -28,6 +34,7 @@ interface TopBarProps {
   day: number;
   onDayChange: (day: number) => void;
   weekOffset?: number;
+  onWeekOffsetChange?: (offset: number) => void;
   shiftId: string;
   onShiftChange: (shiftId: string) => void;
   filterTeacherId?: string;
@@ -65,11 +72,20 @@ function formatDayDateBadge(iso: string): string {
   return `${d} ${SHORT_MONTHS[(m ?? 1) - 1] ?? ""}`;
 }
 
+const SECTIONS: Array<{ id: WorkspaceSection; label: string; icon: React.ReactNode }> = [
+  { id: "templates", label: "Шаблоны", icon: <CalendarClock className="h-4 w-4" /> },
+  { id: "schedule", label: "Расписание", icon: <CalendarDays className="h-4 w-4" /> },
+  { id: "editing", label: "Редактирование", icon: <Pencil className="h-4 w-4" /> },
+];
+
 export const TopBar: React.FC<TopBarProps> = ({
   state,
+  section = "schedule",
+  onSectionChange,
   day,
   onDayChange,
   weekOffset = 0,
+  onWeekOffsetChange,
   shiftId,
   onShiftChange,
   conflictCount,
@@ -82,7 +98,22 @@ export const TopBar: React.FC<TopBarProps> = ({
 }) => {
   const { theme, setTheme } = useUI();
   const { undo, redo, canUndo, canRedo } = useScheduleStore();
+  const [actionsOpen, setActionsOpen] = React.useState(false);
   const activeDays = React.useMemo(() => getActiveDays(state), [state]);
+  const weekRange = React.useMemo(
+    () => formatWeekRange(activeDays, weekOffset),
+    [activeDays, weekOffset],
+  );
+  const weekCaption =
+    weekOffset === 0
+      ? "Текущая неделя"
+      : weekOffset === 1
+        ? "Следующая неделя"
+        : weekOffset === -1
+          ? "Предыдущая неделя"
+          : weekOffset > 0
+            ? `Через ${weekOffset} нед.`
+            : `${-weekOffset} нед. назад`;
 
   return (
     <header className="no-print sticky top-0 z-30 border-b border-zinc-200 bg-white/95 backdrop-blur-sm dark:border-zinc-800 dark:bg-zinc-950/95">
@@ -104,6 +135,24 @@ export const TopBar: React.FC<TopBarProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActionsOpen((prev) => !prev)}
+              aria-expanded={actionsOpen}
+              aria-label="Действия"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-sm font-semibold text-zinc-800 shadow-xs hover:bg-zinc-50 lg:hidden dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
+            >
+              {"Действия"}
+              <ChevronDown
+                className={`h-4 w-4 transition-transform ${actionsOpen ? "rotate-180" : ""}`}
+              />
+            </button>
+
+            <div
+              className={`${
+                actionsOpen ? "flex" : "hidden"
+              } flex-wrap items-center gap-2 lg:flex`}
+            >
             <div className="flex items-center gap-1 rounded-xl border border-zinc-200 bg-zinc-50 p-1 dark:border-zinc-800 dark:bg-zinc-900">
               <button
                 type="button"
@@ -127,14 +176,16 @@ export const TopBar: React.FC<TopBarProps> = ({
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={onOpenDictionaries}
-              className="inline-flex items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-sm font-semibold text-zinc-800 shadow-xs hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
-            >
-              <Users className="h-4 w-4 text-sky-700 dark:text-sky-400" />
-              {"Справочники"}
-            </button>
+            {section !== "editing" ? (
+              <button
+                type="button"
+                onClick={onOpenDictionaries}
+                className="inline-flex items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-sm font-semibold text-zinc-800 shadow-xs hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
+              >
+                <Users className="h-4 w-4 text-sky-700 dark:text-sky-400" />
+                {"Справочники"}
+              </button>
+            ) : null}
 
             <button
               type="button"
@@ -174,11 +225,80 @@ export const TopBar: React.FC<TopBarProps> = ({
             >
               {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
+            </div>
           </div>
         </div>
 
-        {/* Вторая строка: дни недели + переключение смены + накладки */}
+        {/* Разделы рабочего места: шаблоны звонков / расписание / справочники */}
+        <div className="mt-2.5 flex flex-wrap items-center gap-2" aria-label="Разделы">
+          <div className="inline-flex rounded-xl border border-zinc-200 bg-zinc-100 p-1 dark:border-zinc-800 dark:bg-zinc-900">
+            {SECTIONS.map((item) => {
+              const active = item.id === section;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-section={item.id}
+                  aria-pressed={active}
+                  onClick={() => onSectionChange?.(item.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${
+                    active
+                      ? "bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-100"
+                      : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
+                  }`}
+                >
+                  {item.icon}
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Вторая строка: навигация по неделям, дни недели + переключение смены + накладки */}
+        {section === "schedule" ? (
         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 bg-zinc-50 p-1 dark:border-zinc-800 dark:bg-zinc-900">
+              <button
+                type="button"
+                aria-label="Предыдущая неделя"
+                title="Предыдущая неделя"
+                onClick={() => onWeekOffsetChange?.(weekOffset - 1)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-white hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <div className="px-1.5 text-center leading-tight">
+                <span className="text-sm font-semibold text-zinc-800 dark:text-zinc-100">
+                  {weekCaption}
+                </span>
+                {weekRange ? (
+                  <span className="ml-1.5 text-xs font-normal text-zinc-500 dark:text-zinc-400">
+                    {weekRange}
+                  </span>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                aria-label="Следующая неделя"
+                title="Следующая неделя"
+                onClick={() => onWeekOffsetChange?.(weekOffset + 1)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-white hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => onWeekOffsetChange?.(0)}
+              disabled={weekOffset === 0}
+              title="Вернуться к текущей неделе"
+              className="inline-flex items-center rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-sm font-semibold text-zinc-800 shadow-xs hover:bg-zinc-50 disabled:opacity-40 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
+            >
+              {"Сегодня"}
+            </button>
+
           <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Дни недели">
             {activeDays.map((d) => {
               const info = ALL_DAYS[d];
@@ -208,6 +328,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 </button>
               );
             })}
+          </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -248,6 +369,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             ) : null}
           </div>
         </div>
+        ) : null}
       </div>
     </header>
   );

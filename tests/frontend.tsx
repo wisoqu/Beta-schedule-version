@@ -215,6 +215,71 @@ async function main() {
     assert.ok(!text().includes("Вернуть в накладки"), "отметка не вернулась в накладки");
   });
 
+  await step("отмена по Ctrl+Z и повтор по Ctrl+Y работают с клавиатуры", async () => {
+    const countAcknowledgeButtons = () =>
+      Array.from(document.querySelectorAll("button")).filter((b) =>
+        (b.textContent ?? "").includes("Это не ошибка"),
+      ).length;
+    const before = countAcknowledgeButtons();
+    assert.ok(before > 0, "после отмены кнопка накладки должна вернуться");
+    const button = Array.from(document.querySelectorAll("button")).find((b) =>
+      (b.textContent ?? "").includes("Это не ошибка"),
+    );
+    assert.ok(button);
+    await act(async () => {
+      button.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+    assert.equal(countAcknowledgeButtons(), before - 1);
+    await act(async () => {
+      window.dispatchEvent(
+        new window.KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }),
+      );
+    });
+    assert.equal(countAcknowledgeButtons(), before, "Ctrl+Z не отменил отметку накладки");
+    await act(async () => {
+      window.dispatchEvent(
+        new window.KeyboardEvent("keydown", { key: "y", ctrlKey: true, bubbles: true }),
+      );
+    });
+    assert.equal(countAcknowledgeButtons(), before - 1, "Ctrl+Y не повторил отметку накладки");
+    // Возвращаем накладку в активные для следующих шагов (Ctrl+Z ещё раз)
+    await act(async () => {
+      window.dispatchEvent(
+        new window.KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }),
+      );
+    });
+    assert.equal(countAcknowledgeButtons(), before);
+  });
+
+  await step("навигация по неделям: следующая неделя меняет даты, «Сегодня» возвращает", async () => {
+    const byLabel = (label: string) =>
+      document.querySelector(`button[aria-label="${label}"]`) as HTMLElement | null;
+    const nextWeek = byLabel("Следующая неделя");
+    const prevWeek = byLabel("Предыдущая неделя");
+    assert.ok(nextWeek && prevWeek, "нет кнопок навигации по неделям");
+    const todayBtn = Array.from(document.querySelectorAll("header button")).find((b) =>
+      b.textContent?.trim() === "Сегодня",
+    ) as HTMLButtonElement | undefined;
+    assert.ok(todayBtn, "нет кнопки «Сегодня»");
+
+    const tabTexts = () =>
+      Array.from(document.querySelectorAll('[role="tab"]')).map((t) => t.textContent ?? "").join("|");
+    const beforeTabs = tabTexts();
+    const selectedDayIdx = () =>
+      Array.from(document.querySelectorAll('[role="tab"]')).findIndex(
+        (t) => t.getAttribute("aria-selected") === "true",
+      );
+    const selectedBefore = selectedDayIdx();
+
+    await act(async () => { nextWeek.dispatchEvent(new window.MouseEvent("click", { bubbles: true })); });
+    assert.notEqual(tabTexts(), beforeTabs, "даты дней не изменились на следующей неделе");
+    assert.equal(selectedDayIdx(), selectedBefore, "выбранный день недели должен сохраниться");
+    assert.ok(text().includes("Следующая неделя"), "нет подписи следующей недели");
+
+    await act(async () => { todayBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true })); });
+    assert.equal(tabTexts(), beforeTabs, "кнопка «Сегодня» не вернула текущую неделю");
+  });
+
   await step("можно создать урок сразу как совмещёнку для двух классов", async () => {
     const emptyCells = Array.from(document.querySelectorAll("[data-board-cell]")) as HTMLElement[];
     const freeCell = emptyCells.find(
@@ -233,13 +298,26 @@ async function main() {
     });
   });
 
-  await step("упрощённый интерфейс: нет лишних вкладок Шаблоны/Редактирование, есть кнопка + Добавить класс", async () => {
+  await step("разделы Шаблоны/Расписание/Редактирование доступны из шапки и переключаются", async () => {
     const findNavBtn = (label: string) =>
       Array.from(document.querySelectorAll("header button")).find((b) =>
         b.textContent?.trim().includes(label),
       );
-    assert.equal(findNavBtn("Шаблоны"), undefined, "вкладка Шаблоны должна быть убрана");
-    assert.equal(findNavBtn("Редактирование"), undefined, "вкладка Редактирование должна быть убрана");
+    const scheduleBtn = findNavBtn("Расписание");
+    const templatesBtn = findNavBtn("Шаблоны");
+    const editingBtn = findNavBtn("Редактирование");
+    assert.ok(scheduleBtn && templatesBtn && editingBtn, "нет кнопок разделов в шапке");
+    assert.equal(scheduleBtn.getAttribute("aria-pressed"), "true", "по умолчанию открыт раздел Расписание");
+
+    await act(async () => { templatesBtn.dispatchEvent(new window.MouseEvent("click", { bubbles: true })); });
+    assert.ok(text().includes("Шаблоны дней недели и звонков"), "раздел Шаблоны не открылся");
+    assert.equal(findNavBtn("Шаблоны")?.getAttribute("aria-pressed"), "true");
+
+    await act(async () => { findNavBtn("Редактирование")?.dispatchEvent(new window.MouseEvent("click", { bubbles: true })); });
+    assert.ok(text().includes("Образовательная организация"), "раздел Редактирование не открылся");
+
+    await act(async () => { findNavBtn("Расписание")?.dispatchEvent(new window.MouseEvent("click", { bubbles: true })); });
+    assert.ok(document.querySelectorAll("[data-board-cell]").length > 20, "доска не вернулась после разделов");
     assert.ok(findNavBtn("Первая смена") && findNavBtn("Вторая смена"), "должно быть переключение смен");
 
     const addClassBtn = Array.from(document.querySelectorAll("button")).find((b) =>
@@ -328,7 +406,11 @@ async function main() {
   await step("Этап 2: вкладки дней показывают даты, а клавиши ←/→ и цифры переключают день", async () => {
     const dayTabs = Array.from(document.querySelectorAll('[role="tab"]')) as HTMLElement[];
     assert.equal(dayTabs.length, 5, "по умолчанию 5 вкладок дней (Пн–Пт)");
-    assert.equal(dayTabs[0]?.getAttribute("aria-selected"), "true");
+    assert.equal(
+      dayTabs.filter((t) => t.getAttribute("aria-selected") === "true").length,
+      1,
+      "ровно один день должен быть выбран при открытии",
+    );
 
     await act(async () => {
       window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "3", bubbles: true }));
