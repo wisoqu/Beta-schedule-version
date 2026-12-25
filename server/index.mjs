@@ -4,7 +4,7 @@ import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypt
 import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { validateSchedule } from '../shared/validate.mjs';
-import { migrateScheduleState } from '../shared/migrate.mjs';
+import { CURRENT_SCHEMA_VERSION, migrateScheduleState } from '../shared/migrate.mjs';
 import { buildClassIcs } from '../shared/ics.mjs';
 
 const LISTEN_HOST = process.env.LISTEN_HOST?.trim() || '0.0.0.0';
@@ -81,6 +81,17 @@ function resolveTrustProxy() {
 
 function passwordHash(password, salt) {
   return scryptSync(password, salt, 64).toString('hex');
+}
+
+/** Сравнение хэшей без исключений при повреждённой записи в базе. */
+function hashEqual(aHex, bHex) {
+  try {
+    const a = Buffer.from(String(aHex || ''), 'hex');
+    const b = Buffer.from(String(bHex || ''), 'hex');
+    return a.length > 0 && a.length === b.length && timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
 }
 
 function addUser(login, password, role = 'editor') {
@@ -171,10 +182,18 @@ if (process.argv[2] === 'add-user') {
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'same-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     next();
   });
 
   app.use(express.json({ limit: '5mb' }));
+  // Битый JSON — понятный ответ вместо HTML-страницы Express по умолчанию
+  app.use((err, _req, res, next) => {
+    if (err?.type === 'entity.parse.failed' || err instanceof SyntaxError) {
+      return res.status(400).json({ error: 'Некорректный JSON в теле запроса.' });
+    }
+    next(err);
+  });
 
   // Публичные healthcheck-эндпоинты (для Docker HEALTHCHECK, install.sh и update.sh)
   app.get('/api/health', (_req, res) => {
@@ -188,7 +207,7 @@ if (process.argv[2] === 'add-user') {
       res.json({
         status: check?.ok === 1 ? 'healthy' : 'degraded',
         schedule_version: row?.version ?? 0,
-        schema_version: 3,
+        schema_version: CURRENT_SCHEMA_VERSION,
       });
     } catch (e) {
       res.status(503).json({ status: 'unhealthy', error: String(e?.message || e) });
@@ -244,12 +263,6 @@ if (process.argv[2] === 'add-user') {
   });
 
   app.post('/api/login', (req, res) => {
-    const key = req.ip || req.socket?.remoteAddress || 'unknown';
-    const now = Date.now();
-    const record = attempts.get(key);
-    if (record && record.until > now && record.count >= 10) {
-      return res.status(429).json({ error: 'Слишком много попыток. Попробуйте позже.' });
-    }
     if (
       typeof req.body?.login !== 'string' ||
       req.body.login.length > 150 ||
@@ -258,12 +271,19 @@ if (process.argv[2] === 'add-user') {
     ) {
       return res.status(400).json({ error: 'Некорректный логин или пароль' });
     }
+    const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+    const key = `${ip}|${req.body.login.trim().toLowerCase()}`;
+    const now = Date.now();
+    const record = attempts.get(key);
+    if (record && record.until > now && record.count >= 10) {
+      return res.status(429).json({ error: 'Слишком много попыток. Попробуйте позже.' });
+    }
     const user = db.prepare('SELECT * FROM users WHERE login=?').get(req.body.login.trim());
     const hash = passwordHash(
       String(req.body?.password || ''),
       user?.salt || '00000000000000000000000000000000',
     );
-    if (!user || !timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(user.hash, 'hex'))) {
+    if (!user || !hashEqual(hash, user.hash)) {
       const r = record && record.until > now ? record : { count: 0, until: now + 15 * 60 * 1000 };
       r.count++;
       attempts.set(key, r);
@@ -301,10 +321,19 @@ if (process.argv[2] === 'add-user') {
       token &&
       db
         .prepare(
-          'SELECT users.login, users.role, users.id, users.display_name, users.position, users.bio, users.avatar FROM sessions JOIN users ON users.id=sessions.user_id WHERE token_hash=? AND expires>?',
+          'SELECT users.login, users.role, users.id, users.display_name, users.position, users.bio, users.avatar, sessions.expires AS session_expires FROM sessions JOIN users ON users.id=sessions.user_id WHERE token_hash=? AND expires>?',
         )
         .get(digest(token), Date.now());
     if (!user) return res.status(401).json({ error: 'Необходим вход' });
+    // Скользящее продление: активную сессию не дергаем записью на каждый запрос,
+    // а продлеваем на полные 7 суток, только когда до истечения остался день.
+    const nowMs = Date.now();
+    if (Number(user.session_expires) - nowMs < 86400000) {
+      db.prepare('UPDATE sessions SET expires=? WHERE token_hash=?').run(
+        nowMs + 7 * 86400000,
+        digest(token),
+      );
+    }
     req.login = user.login;
     req.role = user.role;
     req.userId = user.id;
@@ -348,11 +377,7 @@ if (process.argv[2] === 'add-user') {
         return res.status(400).json({ error: 'Логин должен содержать от 3 до 150 символов.' });
       }
       const pwd = String(currentPassword || '');
-      if (
-        !pwd ||
-        pwd.length > 1024 ||
-        !timingSafeEqual(Buffer.from(passwordHash(pwd, u.salt), 'hex'), Buffer.from(u.hash, 'hex'))
-      ) {
+      if (!pwd || pwd.length > 1024 || !hashEqual(passwordHash(pwd, u.salt), u.hash)) {
         return res.status(400).json({ error: 'Для смены логина укажите верный текущий пароль.' });
       }
       const conflict = db.prepare('SELECT id FROM users WHERE login=? AND id<>?').get(cleanLogin, req.userId);
@@ -427,7 +452,7 @@ if (process.argv[2] === 'add-user') {
     if (current.length > 1024 || typeof next !== 'string' || next.length < 10 || next.length > 1024) {
       return res.status(400).json({ error: 'Новый пароль должен содержать не менее 10 символов.' });
     }
-    if (!timingSafeEqual(Buffer.from(passwordHash(current, u.salt), 'hex'), Buffer.from(u.hash, 'hex'))) {
+    if (!hashEqual(passwordHash(current, u.salt), u.hash)) {
       return res.status(400).json({ error: 'Неверный текущий пароль.' });
     }
     const salt = randomBytes(16).toString('hex');
@@ -599,11 +624,22 @@ if (process.argv[2] === 'add-user') {
     res.json(db.prepare('SELECT id,created,actor,message FROM events ORDER BY id DESC LIMIT 100').all()),
   );
 
-  app.use('/api', (_req, res) => res.sendStatus(404));
+  app.use('/api', (_req, res) => res.status(404).json({ error: 'Не найдено' }));
 
   const distIndex = path.resolve('dist/index.html');
   if (existsSync(distIndex)) {
-    app.use(express.static('dist'));
+    app.use(
+      express.static('dist', {
+        setHeaders(res, filePath) {
+          if (filePath.includes('assets')) {
+            // Хэшированные имена файлов сборки: можно кэшировать надолго.
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      }),
+    );
     app.get('/{*path}', (_req, res) => res.sendFile(distIndex));
   }
 

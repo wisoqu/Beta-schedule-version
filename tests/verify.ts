@@ -43,6 +43,7 @@ import {
 } from "../src/lib/printLayout.ts";
 import { gradeTitle, groupClassesByGrade } from "../src/lib/parallelBlocks.ts";
 import { effectiveSlotsForDay } from "../src/lib/templates.ts";
+import { formatWeekRange, initialCalendarPosition } from "../src/lib/dates.ts";
 import { CURRENT_SCHEMA_VERSION, migrateScheduleState } from "../shared/migrate.mjs";
 import type { Lesson, ScheduleState } from "../src/types.ts";
 
@@ -801,6 +802,29 @@ step("Лист как на фото: вторая смена — один лис
   assert.deepEqual(sheets[0]?.blocks?.map((b) => b.grade), ["6", "8"]);
   assert.deepEqual(sheets[0]?.blocks?.map((b) => b.columns.length), [4, 4]);
   assert.ok(sheets[0]?.photoTitle?.includes("2 смены"));
+});
+
+step("Календарь: доска открывается на сегодня, в выходные — на ближайшем учебном дне", () => {
+  const five = [0, 1, 2, 3, 4];
+  // Среда 23.12.2026 — учебный день: открываем среду текущей недели.
+  assert.deepEqual(initialCalendarPosition(five, new Date(2026, 11, 23)), { day: 2, weekOffset: 0 });
+  // Пятница 25.12.2026 — учебный день.
+  assert.deepEqual(initialCalendarPosition(five, new Date(2026, 11, 25)), { day: 4, weekOffset: 0 });
+  // Суббота 26.12.2026 при пятидневке — понедельник следующей недели.
+  assert.deepEqual(initialCalendarPosition(five, new Date(2026, 11, 26)), { day: 0, weekOffset: 1 });
+  // Воскресенье 27.12.2026 при пятидневке — тоже понедельник следующей недели.
+  assert.deepEqual(initialCalendarPosition(five, new Date(2026, 11, 27)), { day: 0, weekOffset: 1 });
+  // Воскресенье при семидневке — воскресенье текущей недели.
+  assert.deepEqual(initialCalendarPosition([0, 1, 2, 3, 4, 5, 6], new Date(2026, 11, 27)), {
+    day: 6,
+    weekOffset: 0,
+  });
+  // Пустой набор дней не ломает календарь.
+  assert.deepEqual(initialCalendarPosition([], new Date(2026, 11, 23)), { day: 0, weekOffset: 0 });
+  // Подпись диапазона недели не пустая и меняется со сдвигом недели.
+  const current = formatWeekRange(five, 0);
+  const next = formatWeekRange(five, 1);
+  assert.ok(current.length > 0 && next.length > 0 && current !== next);
 });
 
 console.log(`\nВсего проверок пройдено: ${passed}\n`);

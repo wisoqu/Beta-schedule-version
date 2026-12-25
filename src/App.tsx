@@ -1,4 +1,4 @@
-import { dateForDay } from "./lib/dates.ts";
+import { dateForDay, initialCalendarPosition } from "./lib/dates.ts";
 import { isCancelled, lessonOnDate } from "./lib/occurrence.ts";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { TopBar, type ViewMode, type WorkspaceSection } from "./components/TopBar.tsx";
@@ -25,13 +25,15 @@ interface AppProps {
 }
 
 const App: React.FC<AppProps> = ({ apiFetch }) => {
-  const { state, dispatch } = useScheduleStore();
+  const { state, dispatch, undo, redo, canUndo, canRedo } = useScheduleStore();
   const { t, pushToast } = useUI();
 
   const [section, setSection] = useState<WorkspaceSection>("schedule");
   const [view, setView] = useState<ViewMode>("board");
-  const [day, setDay] = useState(0);
-  const [weekOffset] = useState(0);
+  // Доска открывается на сегодняшнем дне (в выходные — на ближайшем учебном дне)
+  const [initialPosition] = useState(() => initialCalendarPosition(getActiveDays(state)));
+  const [day, setDay] = useState(initialPosition.day);
+  const [weekOffset, setWeekOffset] = useState(initialPosition.weekOffset);
   const [shiftId, setShiftId] = useState(state.shifts[0]?.id ?? "");
   const [filterTeacherId, setFilterTeacherId] = useState("");
   const [filterClassroomId, setFilterClassroomId] = useState("");
@@ -45,8 +47,8 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
   const [showPrintPreview, setShowPrintPreview] = useState(false);
   const [printOptions, setPrintOptions] = useState<PrintOptions>(() => ({
     period: "week",
-    day: 0,
-    weekOffset: 0,
+    day: initialPosition.day,
+    weekOffset: initialPosition.weekOffset,
     shiftFilter: state.shifts[0]?.id ?? "both",
     viewType: "classes",
     density: "normal",
@@ -106,6 +108,33 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [section, hasModalOpen, activeDays, effectiveDay]);
+
+  // Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y — отмена и повтор (в полях ввода не перехватываем)
+  useEffect(() => {
+    if (hasModalOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const key = event.key.toLowerCase();
+      const isUndo = key === "z" && !event.shiftKey;
+      const isRedo = (key === "z" && event.shiftKey) || key === "y";
+      if (!isUndo && !isRedo) return;
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      event.preventDefault();
+      if (isUndo && canUndo) undo();
+      if (isRedo && canRedo) redo();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [hasModalOpen, canUndo, canRedo, undo, redo]);
 
   const handleSwipeDay = useCallback(
     (direction: "prev" | "next") => {
@@ -196,6 +225,9 @@ const App: React.FC<AppProps> = ({ apiFetch }) => {
         day={effectiveDay}
         onDayChange={setDay}
         weekOffset={weekOffset}
+        onWeekOffsetChange={(offset) =>
+          setWeekOffset(Math.max(-52, Math.min(52, offset)))
+        }
         shiftId={activeShiftId}
         onShiftChange={setShiftId}
         filterTeacherId={filterTeacherId}

@@ -1,9 +1,9 @@
 {
   "name": "beta-schedule-version",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
-  "description": "Бета-версия электронной доски расписания школы (прототип)",
+  "description": "Электронная доска расписания школы: шаблоны звонков, перетаскивание уроков, контроль накладок, печать A4 и ICS-подписки",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
@@ -11,6 +11,7 @@
     "lint": "tsc --noEmit",
     "test:install": "bash tests/install-sim.sh",
     "test": "tsx tests/verify.ts && tsx tests/frontend.tsx && node tests/server.mjs && tsx tests/fullstack.tsx && bash tests/install-sim.sh",
+    "test:browser": "node tests/browser.mjs",
     "check": "npm run lint && npm test && npm run build",
     "start": "node server/index.mjs"
   },
@@ -28,7 +29,7 @@
     "@types/react": "^19.3.2",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^5.0.4",
-    "jsdom": "^26.1.0",
+    "jsdom": "^31.3.0",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.23.15",
     "typescript": "~5.8.2",

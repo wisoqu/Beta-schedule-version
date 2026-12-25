@@ -47,6 +47,18 @@ try {
  const invalid=structuredClone(state);invalid.lessons.push({...invalid.lessons[0],id:'duplicate'});r=await request('/api/state',{method:'PUT',headers,body:JSON.stringify({version:2,state:invalid})});assert.equal(r.status,400);
  r=await request('/api/state',{method:'PUT',headers:{...headers,origin:'https://evil.example'},body:'{}'});assert.equal(r.status,403);
  let events=await (await request('/api/events',{headers})).json();assert.match(events[0].message,/отмен/iu);
+ // Битый JSON получает JSON-ответ 400, а не HTML-страницу Express
+ const badJson=await request('/api/login',{method:'POST',headers:{'content-type':'application/json'},body:'{broken'});
+ assert.equal(badJson.status,400);
+ assert.match((await badJson.json()).error,/JSON/u);
+ // Неизвестный API-адрес — JSON 404, healthcheck отдаёт версию схемы из кода миграции
+ const notFound=await request('/api/does-not-exist',{headers});
+ assert.equal(notFound.status,404); assert.match((await notFound.json()).error,/Не найдено/u);
+ const healthDb=await (await request('/api/health/db')).json();assert.equal(healthDb.schema_version,3);
+ // Предел попыток входа: после 10 неудачных попыток по паре IP+логин — 429 (отдельный логин, чтобы не мешать остальным проверкам)
+ for(let i=0;i<10;i++) assert.equal((await request('/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({login:'brute-force-target',password:'wrong-password'})})).status,401);
+ assert.equal((await request('/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({login:'brute-force-target',password:'wrong-password'})})).status,429);
+
  // Проверяем живую ICS-ссылку класса и healthcheck
  assert.equal((await request('/api/health')).status,200);
  assert.equal((await request('/api/health/db')).status,200);
